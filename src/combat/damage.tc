@@ -34,9 +34,13 @@ function hurt(id: str, amount: num, by: str, how: str, head: num) {
     }
     select playersByName(id);
     selected.playSound(snd("Player Hurt", 1, 0.9));
-    selected.sendTitle(mini(overlay(22)), mini(""), 3, 0, 9);
+    if (global "ads %var(id)" != 1) {
+        selected.sendTitle(mini(overlay(22)), mini(""), 3, 0, 9);      // a scope is a title too
+    }
     select reset;
 }
+
+declare global "ads %var(id)": num;
 
 function kill(id: str, by: str, how: str, head: num) {
     line at: loc = global "at %var(id)";
@@ -64,7 +68,13 @@ function kill(id: str, by: str, how: str, head: num) {
     if (head == 1) {
         mark = " <#FF6B4A>headshot";
     }
-    announce(teamColour(global "team %var(by)") + nameOf(by) + " <gray>" + how + mark + " <dark_gray>> " + teamColour(global "team %var(id)") + nameOf(id));
+    line sub: str = "<gray>by " + nameOf(by) + " with " + how;
+    if (by == id) {
+        sub = "<gray>by " + how;
+        announce(teamColour(global "team %var(id)") + nameOf(id) + " <gray>was killed by " + how);
+    } else {
+        announce(teamColour(global "team %var(by)") + nameOf(by) + " <gray>" + how + mark + " <dark_gray>> " + teamColour(global "team %var(id)") + nameOf(id));
+    }
     line rig = rigOf(id);
     if (rig.len() == 7) {
         start fallDown(rig, at, global "round");
@@ -76,7 +86,7 @@ function kill(id: str, by: str, how: str, head: num) {
     }
     select playersByName(id);
     selected.setToSpectatorMode();
-    selected.sendTitle(mini("<#FF6B4A>Eliminated"), mini("<gray>by " + nameOf(by) + " with " + how), 40, 2, 10);
+    selected.sendTitle(mini("<#FF6B4A>Eliminated"), mini(sub), 40, 2, 10);
     start died(targetMode="For each in selection");
     select reset;
 }

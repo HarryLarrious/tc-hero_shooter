@@ -41,15 +41,62 @@ function placeDummies() {
         global "team %var(id)" = 0;
         global "at %var(id)" = at;
         global "rig %var(id)" = spawnRig(loc(at.x, at.y + 1.8, at.z, 0, at.yaw), heroSkin(i, "def"));
+        global "dummyClip %var(id)" = "idle";
+        start dummyBody(id);
+    }
+}
+declare global "dummyClip %var(id)": str;
+
+/** Plays whatever clip a target is on, the ones players use. */
+process dummyBody(id: str) {
+    wait(3);
+    line rig = rigOf(id);
+    if (rig.len() != 7) {
+        endthread;
+    }
+    applyFrame(rig, global "aim rifle"[9] as list, 2, vec(0, 0, 0));
+    select entitiesByUUID(rig[7]);
+    selectedEntity.setItemDisplayItem(item("paper").setModel("hs:corsair_held"));
+    select reset;
+    line name: str = "";
+    line frame = 1;
+    while (peopleInRange() > 0 && rigOf(id).len() == 7) {
+        line want: str = global "dummyClip %var(id)";
+        line ticks = 0;
+        if (want != name) {
+            line low = want.startsWith("crouch");
+            line was = name.startsWith("crouch");
+            name = want;
+            frame = 1;
+            ticks = 3;
+            line shift = vec(0, 0, 0);
+            global "low %var(id)" = 0;
+            if (low) {
+                shift = crouchArms();
+                global "low %var(id)" = 1;
+            }
+            if (low != was) {
+                applyFrame(rig, global "aim rifle"[9] as list, 3, shift);
+            }
+        }
+        line frames = global "clip %var(name)";
+        if (frame > frames.len()) {
+            frame = 1;
+        }
+        line hold = global "clipStep %var(name)";
+        applyFrame(rig, frames[frame] as list, num.max(ticks, hold), vec(0, 0, 0));
+        frame += 1;
+        wait(num.max(ticks, hold));
     }
 }
 
-/** The second target walks from side to side. */
+/** The second target walks from side to side, the third ducks and stands up. */
 process moveDummies() {
     line o = rangeAt();
     line id: str = "target2";
     line x = 0;
     line way = 1;
+    line beat = 0;
     while (global "clipsReady" != 1) {
         wait(5);
     }
@@ -62,6 +109,17 @@ process moveDummies() {
                 there = 1;
                 placeDummies();
             }
+            beat += 1;
+            line three: str = "crouch";
+            if (beat % 100 < 60) {
+                three = "idle";
+            }
+            global "dummyClip target3" = three;
+            line two: str = "walk_l";
+            if (way > 0) {
+                two = "walk_r";
+            }
+            global "dummyClip target2" = two;
             x += way * 0.22;
             if (num.abs(x) > 5) {
                 way = 0 - way;
@@ -126,6 +184,7 @@ function enterRange() {
     readyBody();
     global "charge4 %uuid" = 2;
     global "charge5 %uuid" = 2;
+    dropRig(default.uuid);
     default.teleport(rangeAt());
     global "at %uuid" = default.location;
     wearRig();

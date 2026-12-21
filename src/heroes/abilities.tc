@@ -65,7 +65,7 @@ function cast(n: num) {
     } else if (k == 5) {
         start cloudlet(eye, rnd);
     } else if (k == 6) {
-        default.launchUp(1.15, addToCurrentVel="False");
+        default.launchUp(8.3, addToCurrentVel="False");         // 10 is a block a tick: about 4 blocks up
         allPlayers.displayParticleEffect(par("Gust"), here);
         allPlayers.playSound(snd("Breeze Jump", 1.1, 1.4), here);
     } else if (k == 7) {
@@ -173,9 +173,16 @@ function effect(model: str, at: loc, w: num, h: num): str {
 /** Blind a player for `ticks`: white, fading. */
 function blind(id: str, ticks: num) {
     select playersByName(id);
-    selected.sendTitle(mini(overlay(20)), mini(""), num.floor(ticks * 0.45), 0, num.floor(ticks * 0.75));
-    selected.playSound(snd("Bell Resonate", 1.8, 0.7));
+    start blinded(ticks, targetMode="For each in selection");
     select reset;
+}
+
+process blinded(ticks: num) {
+    if (global "ads %uuid" == 1) {
+        aimDown(0);             // off the scope, which is a title as well
+    }
+    default.sendTitle(mini(overlay(20)), mini(""), num.floor(ticks * 0.45), 0, num.floor(ticks * 0.75));
+    default.playSound(snd("Bell Resonate", 1.8, 0.7));
 }
 
 /** Blind everybody of the other team who can see a spot and is facing it. */
@@ -203,19 +210,28 @@ function flashAt(at: loc, team: num, ticks: num) {
 /** Mark an enemy for `team` through walls, for `ticks`. */
 process mark(id: str, team: num, ticks: num, rnd: num) {
     line t: loc = global "at %var(id)";
-    game.spawnTextDisplay(loc(t.x, t.y + 1.1, t.z), mini("<#FF5A4A><b>[ ! ]"));
-    line ent: str = lastEntity.uuid;
-    lastEntity.setDisplayBillboard(type="Center");
-    lastEntity.setTextDisplaySeeThrough(seeThrough="Enable");
-    lastEntity.setTextDisplayBackground("#FF3020", 25);
-    lastEntity.setDisplayTeleportDuration(2);
-    lastEntity.setDisplayScale(1.6, 1.6, 1.6);
-    lastEntity.setDisplayBrightness(15, 15);
+    line ents: list[str] = [];
+    repeat (line i to 2) {
+        if (i == 1) {
+            // a red shape as big as a player: seen through walls
+            game.spawnTextDisplay(loc(t.x, t.y, t.z), mini("<red>       \n \n \n \n "));
+            lastEntity.setTextDisplayBackground("#FF3020", 45);
+        } else {
+            game.spawnTextDisplay(loc(t.x, t.y + 2, t.z), mini("<#FF5A4A>▼"));
+            lastEntity.setTextDisplayBackground("#000000", 0);
+        }
+        lastEntity.setDisplayBillboard(type="Vertical");
+        lastEntity.setTextDisplaySeeThrough(seeThrough="Enable");
+        lastEntity.setDisplayTeleportDuration(2);
+        lastEntity.setDisplayScale(1.5, 1.5, 1.5);
+        lastEntity.setDisplayBrightness(15, 15);
+        ents.append(lastEntity.uuid);
+    }
     for (line p of game.plotPlayerUUIDs) {
         line who: str = p as str;
         if (global "team %var(who)" != team) {
             select playersByName(who);
-            selected.setEntityHidden([ent], hidden="Enable");
+            selected.setEntityHidden(ents, hidden="Enable");
             select reset;
         }
     }
@@ -230,14 +246,15 @@ process mark(id: str, team: num, ticks: num, rnd: num) {
             break;
         }
         line at: loc = global "at %var(id)";
-        select entitiesByUUID(ent);
-        selectedEntity.teleport(loc(at.x, at.y + 1.1, at.z));
+        select entitiesByUUID(ents[1]);
+        selectedEntity.teleport(loc(at.x, at.y, at.z));
+        select reset;
+        select entitiesByUUID(ents[2]);
+        selectedEntity.teleport(loc(at.x, at.y + 2, at.z));
         select reset;
         wait(2);
     }
-    select entitiesByUUID(ent);
-    selectedEntity.remove();
-    select reset;
+    removeEntities(ents);
 }
 declare global "team %var(who)": num;
 
@@ -336,10 +353,20 @@ function tailwind(here: loc) {
     if (x != 0 || z != 0) {
         yaw = yaw + num.atan2(x, z);
     }
-    line goal: loc = loc(here.x - num.sin(yaw) * 10, here.y + 1.2, here.z + num.cos(yaw) * 10);
-    default.launchTowardLocation(goal, 2.1, addToCurrentVel="False", ignoreDistance="True");
+    start dash(vec(0 - num.sin(yaw) * 1.5, 0.02, num.cos(yaw) * 1.5));
     allPlayers.displayParticleEffect(par("Gust"), loc(here.x, here.y + 0.8, here.z));
     allPlayers.playSound(snd("Breeze Slide", 1.3, 1.6), here);
+}
+
+/** Four ticks at speed, then what's left of it: about 6 blocks. */
+process dash(v: vec) {
+    repeat (4) {
+        if (global "alive %uuid" == 1) {
+            default.setVelocity(v);
+        }
+        wait(1);
+    }
+    default.setVelocity(vec(v.x * 0.25, 0, v.z * 0.25));
 }
 
 function throwKnife() {

@@ -56,7 +56,7 @@ def main():
             {"type": "bitmap", "file": "hs:font/cursor.png", "height": 16, "ascent": 4, "chars": ["c"]}]
     for ch, who in zip("ABCDE", ("ember", "gale", "lumen", "nimbus", "rook")):
         prov.append({"type": "bitmap", "file": f"hs:font/{who}.png", "height": 112, "ascent": 60, "chars": [ch]})
-    prov.append({"type": "space", "advances": {" ": 4, "~": 300}})
+    prov.append({"type": "space", "advances": {" ": 4, "~": 300, "_": -1}})
     write(HS / "font/ui.json", {"providers": prov})
     write(HS / "items/blank.json", {"model": {"type": "minecraft:empty"}})
     blank = Image.new("RGBA", (9, 9))

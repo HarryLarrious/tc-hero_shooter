@@ -6,7 +6,7 @@ Two teams of five. Everybody chooses a character, one of each a team. Each
 round starts with a buy phase (30 seconds, 45 at the start of a half) behind
 energy barriers. Then attackers have 100 seconds to plant the charge on site A
 or B. Planting takes 4 seconds. A planted charge blows after 45 seconds;
-defusing takes 7, with a checkpoint half way. A side also wins by eliminating
+defusing takes 7, with a checkpoint half way. Both need you to stand still. A side also wins by eliminating
 the other, unless the charge is down. Sides swap after 12 rounds. First to 13,
 two ahead after 12-12.
 
@@ -15,7 +15,8 @@ Money: 800 to start, 3000 for a win, 1900 / 2400 / 2900 for losses in a row,
 and live get 1000.
 
 Nobody can sprint. Walking speed depends on what's in hand; the knife is
-fastest.
+fastest. Minecraft widens the view a little with speed: *FOV Effects* in its
+video or accessibility options turns that off.
 
 ## Characters
 

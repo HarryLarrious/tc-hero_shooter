@@ -2,7 +2,7 @@
 // tools/build_pack.py --publish, which also writes the address below.
 
 function packUrl(): str {
-    return "https://raw.githubusercontent.com/HarryLarrious/tc-hero_shooter/pack-dist/zephyr-b3029d89ec63.zip";
+    return "https://raw.githubusercontent.com/HarryLarrious/tc-hero_shooter/pack-dist/zephyr-a0fcc75ff435.zip";
 }
 
 function sendPack() {

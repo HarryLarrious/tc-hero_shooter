@@ -76,13 +76,14 @@ function workBar(what: str, part: num) {
     default.sendActionBar(mini("<white>" + what + " <#C8A8FF>" + ("|").repeat(full) + "<dark_gray>" + ("|").repeat(24 - full)));
 }
 
-/** Planting (4 seconds), defusing (7, with a checkpoint half way) and picking up; every tick. */
+/** Planting (4 seconds), defusing (7, with a checkpoint half way) and picking up; every tick. Both only while
+    standing still: a speed of nothing would pull Minecraft's view in. */
 function chargeTick() {
     line p: str = global "phase";
     line here: loc = global "at %uuid";
     line busy = 0;
     if (p == "live" && global "holder" == default.uuid) {
-        if (global "slot %uuid" == 8 && now() <= global "trigger %uuid" + 1 && global "air %uuid" == 0 && siteAt(here) > 0) {
+        if (global "slot %uuid" == 8 && now() <= global "trigger %uuid" + 1 && global "air %uuid" == 0 && global "speed %uuid" < 0.08 && siteAt(here) > 0) {
             busy = 1;
             global "work %uuid" += 1;
             if (global "work %uuid" % 8 == 1) {
@@ -103,7 +104,7 @@ function chargeTick() {
             default.playSound(snd("Item Pickup", 1, 1));
         }
     } else if (p == "planted" && global "team %uuid" != global "attackers") {
-        if (global "low %uuid" == 1 && dist3(here, global "chargeAt") < 2.6) {
+        if (global "low %uuid" == 1 && global "speed %uuid" < 0.08 && dist3(here, global "chargeAt") < 2.6) {
             busy = 1;
             if (global "work %uuid" == 0 && global "defused" >= 70) {
                 global "work %uuid" = 70;          // somebody got it half way
@@ -119,16 +120,12 @@ function chargeTick() {
                 announce("<#4FD8C4>" + nameOf(default.uuid) + " <white>defused the charge");
                 global "work %uuid" = 0;
                 global "won" = global "team %uuid";
-                setPace();
                 return;
             }
         }
     }
-    if (busy == 0 && global "work %uuid" > 0) {
+    if (busy == 0) {
         global "work %uuid" = 0;
-        setPace();
-    } else if (global "work %uuid" == 1) {
-        setPace();
     }
 }
 declare global "defused": num;
@@ -152,6 +149,7 @@ function planted(at: loc) {
     headline("<#C8A8FF>Charge planted", "<gray>Site " + (names[siteAt(at)] as str) + ", 45 seconds", 30);
     chime(snd("Wither Spawn", 1.8, 0.4));
     equip(global "last %uuid");
+    global "nextShot %uuid" = now() + 20;       // still holding the button
     start ticking(global "round");
 }
 

@@ -31,7 +31,7 @@ function hex2(n: num): str {
 
 /** A title that paints the whole window: 20 white, 21 scope, 22 hurt. */
 function overlay(style: num): str {
-    return "<shadow:#00000000><#FA" + hex2(style) + "CB><font:hs:ui>ww";
+    return "<shadow:#00000000><#FA" + hex2(style) + "CB><font:hs:ui>w_w";
 }
 
 function quadText(style: num): txt {
@@ -123,7 +123,7 @@ function uiOpen(screen: str) {
             spot = loc(400.5, 230, 140.5, 0, 0);
         }
         uiSit(loc(spot.x, spot.y, spot.z, 0, 0));
-        line blank: item = item("paper").setModel("hs:blank").setTooltipVisible(tooltip="Disable");
+        line blank: item = item("paper").setModel("hs:blank").setName(mini("")).setTooltipVisible(tooltip="Disable");
         default.setHotbarItems(blank, blank, blank, blank, blank, blank, blank, blank, blank);
         default.setHotbarSlot(5);
         line eye: loc = default.eyeLocation;
@@ -151,6 +151,7 @@ declare global "uiOpening %uuid": num;
 /** Go to a spot and sit there. A teleport into another part of the plot takes a
     moment, and a seat mounted before it's done is lost: wait to arrive first. */
 function uiSit(spot: loc) {
+    setDownRig();
     line tries = 0;
     while (tries < 60 && (tries == 0 || dist3(default.location, spot) > 1)) {
         if (tries % 20 == 0) {
@@ -167,6 +168,7 @@ function uiSit(spot: loc) {
         tries += 1;
         wait(1);
     }
+    default.sendActionBar(mini(""));        // not "press shift to dismount"
     wait(7);          // the ride settles, and with it the eye
 }
 
@@ -225,13 +227,9 @@ function uiStand() {
         default.teleport(loc(p.x, p.y, p.z, 0, global "uiYaw %uuid"));
         giveKit();
         default.setHotbarSlot(global "slot %uuid");
-        // riding took the rig's place on the player's shoulders
-        line rig = rigOf(default.uuid);
-        if (rig.len() == 7) {
-            select entitiesByUUID(rig);
-            selectedEntity.ride(default.uuid);
-            select reset;
-        }
+        // the rig stood beside the seat meanwhile
+        wait(1);
+        pickUpRig();
     }
 }
 

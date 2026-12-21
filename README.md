@@ -40,6 +40,19 @@ pack's address.
 
 ## On the plot
 
-The map stands with its 0, 0, 0 at plot 400, 100, 140. Players use the menu;
-`@menu` goes back to it. Builders also have `@start` (a match now, even
-alone), `@stop` and `@range build` (once, to build the practice range).
+The map stands with its 0, 0, 0 at plot 400, 100, 140, the practice range at
+400, 100, 330. `python3 tools/send.py` sends the code that changed since last
+time (`--all` for all of it).
+
+Players use the menu, or type `@menu`, `@accept` (a party invitation) or
+`@pack` (the resource pack again). Builders of the plot also have:
+
+| Command | What |
+| --- | --- |
+| `@start`, `@stop` | A match now, even alone; end it |
+| `@skip`, `@win` | End the phase; take the round |
+| `@half`, `@last` | Jump to round 12; to match point |
+| `@goto a`, `@goto b`, `@swap` | Stand on a site; change sides |
+| `@hit`, `@blind`, `@mirror` | Hurt or flash yourself; see your own rig |
+| `@debug` | CPU use, loops, the state of your rig |
+| `@range build` | Build the practice range, once |

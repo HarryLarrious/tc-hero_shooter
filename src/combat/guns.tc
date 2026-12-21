@@ -122,9 +122,6 @@ function setPace() {
     if (now() < global "slowed %uuid") {
         speed = speed * 0.5;
     }
-    if (global "work %uuid" > 0) {
-        speed = 0.05;
-    }
     moveAt(speed);
 }
 
@@ -206,7 +203,7 @@ function aimDown(aim: num) {
         default.sendTitle(mini(""), mini(""), 1, 0, 0);
     }
     if (aim == 1 && scoped == 1) {
-        default.setItemInSlot(item("paper").setModel("hs:blank"), global "slot %uuid");
+        default.setItemInSlot(item("paper").setModel("hs:blank").setName(mini("")), global "slot %uuid");
     } else {
         default.setItemInSlot(gunItem(gun, suffix), global "slot %uuid");
     }

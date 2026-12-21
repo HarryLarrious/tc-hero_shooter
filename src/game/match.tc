@@ -256,6 +256,14 @@ function judge() {
     }
 }
 
+/** The score as a team sees it, its own first. */
+function scoreFor(team: num): str {
+    if (team == 2) {
+        return "<gray>" + global "score2" + " <dark_gray>- <gray>" + global "score1";
+    }
+    return "<gray>" + global "score1" + " <dark_gray>- <gray>" + global "score2";
+}
+
 /** Pay everybody, score it, show it. */
 function settle(rnd: num) {
     line won = global "won";
@@ -294,7 +302,7 @@ function settle(rnd: num) {
         }
         global "credits %var(id)" = num.min(9000, global "credits %var(id)" + pay);
         select playersByName(id);
-        selected.sendTitle(mini(big), mini("<gray>" + global "score1" + " <dark_gray>- <gray>" + global "score2" + "   <#5CE6C6>+" + pay), 60, 3, 10);
+        selected.sendTitle(mini(big), mini(scoreFor(global "team %var(id)") + "   <#5CE6C6>+" + pay), 60, 3, 10);
         selected.playSound(tune);
         select reset;
     }
@@ -312,7 +320,7 @@ function finish(a: num, b: num) {
             big = "<#FF6B4A><b>DEFEAT";
         }
         select playersByName(id);
-        selected.sendTitle(mini(big), mini("<gray>" + a + " <dark_gray>- <gray>" + b + "   <white>" + global "kills %var(id)" + " kills, " + global "deaths %var(id)" + " deaths"), 140, 5, 15);
+        selected.sendTitle(mini(big), mini(scoreFor(global "team %var(id)") + "   <white>" + "Kills " + global "kills %var(id)" + ", deaths " + global "deaths %var(id)"), 140, 5, 15);
         select reset;
     }
     chime(snd("Challenge Complete", 1, 1));
@@ -355,6 +363,7 @@ process startRound(n: num) {
         job = "<#FF9A5C>ATTACK";
         tip = "<gray>Plant the charge on A or B";
     }
+    dropRig(default.uuid);
     default.teleport(spots[(n - 1) % spots.len() + 1] as loc);
     global "at %uuid" = default.location;
     wearRig();
@@ -363,8 +372,8 @@ process startRound(n: num) {
     } else {
         equip(2);
     }
-    default.sendTitle(mini(job), mini(tip), 50, 4, 10);
-    wait(30);
+    default.sendTitle(mini(job), mini(tip), 32, 4, 6);
+    wait(42);
     if (global "phase" == "buy" && global "place %uuid" == "match") {
         uiOpen("shop");
     }

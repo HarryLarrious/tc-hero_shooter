@@ -140,13 +140,66 @@ function wearRig() {
     if (global "team %uuid" == global "attackers" || global "team %uuid" == 3) {
         side = "atk";
     }
-    line rig = spawnRig(default.location, heroSkin(global "hero %uuid", side));
-    global "rig %uuid" = rig;
-    global "rigGun %uuid" = "";
-    default.setEntityHidden(rig, hidden="Enable");
-    select entitiesByUUID(rig);
-    selectedEntity.ride(default.uuid);
-    select reset;
+    // just after a teleport, what's spawned here fails or vanishes a moment
+    // later: try until a whole rig has stayed
+    line me: str = default.uuid;
+    line skin: str = heroSkin(global "hero %uuid", side);
+    line tries = 0;
+    line stays = 0;
+    while (tries < 20 && stays == 0 && game.plotPlayerUUIDs.find(me) > 0) {
+        dropRig(me);
+        line rig = spawnRig(default.location, skin);
+        global "rig %uuid" = rig;
+        global "rigGun %uuid" = "";
+        if (rig.len() == 7) {
+            default.setEntityHidden(rig, hidden="Enable");
+            select entitiesByUUID(rig);
+            selectedEntity.ride(me);
+            select reset;
+        }
+        wait(6);
+        stays = rigStands(rig);
+        tries += 1;
+    }
+}
+
+/** 1 if all seven parts of a rig are there. */
+function rigStands(rig: list[str]): num {
+    if (rig.len() == 7) {
+        if (game.hasEntitiesWithUUID(rig)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** Take the rig off the player's shoulders: nobody is teleported with passengers. */
+function setDownRig() {
+    line rig = rigOf(default.uuid);
+    if (rig.len() == 7) {
+        select entitiesByUUID(rig);
+        selectedEntity.ride();
+        select reset;
+    }
+}
+
+function pickUpRig() {
+    line rig = rigOf(default.uuid);
+    if (rig.len() == 7) {
+        line here: loc = default.location;
+        select entitiesByUUID(rig);
+        selectedEntity.teleport(loc(here.x, here.y + 1.8, here.z, 0, here.yaw + 180));
+        selectedEntity.ride(default.uuid);
+        select reset;
+    }
+}
+
+/** Teleport somebody who may be wearing a rig. */
+function moveTo(spot: loc) {
+    setDownRig();
+    default.teleport(spot);
+    wait(3);
+    pickUpRig();
 }
 
 /** Which aim table a weapon slot uses, and its model on the rig. */
@@ -177,9 +230,21 @@ process rigLoop() {
     line sentLow = 0;
     line flew = 0;
     line landing = 0;
+    line beat = 0;
     while (game.plotPlayerUUIDs.find(me) > 0) {
         line here: loc = default.location;
         line rig = rigOf(me);
+        // a part that got lost: a new rig, or nobody would see this player
+        beat += 1;
+        if (beat % 40 == 0 && global "alive %uuid" == 1 && uiScreen() == "") {
+            if (rigStands(rig) == 0) {
+                wearRig();
+                rig = rigOf(me);
+                name = "";
+                sentAim = 0;
+                sentYaw = 1000;
+            }
+        }
         line dx = here.x - was.x;
         line dz = here.z - was.z;
         was = here;
@@ -260,6 +325,7 @@ process rigLoop() {
             // what it holds, and where that points
             line holds: str = rigHolds();
             if (holds != global "rigGun %uuid") {
+                sentYaw = 1000;
                 global "rigGun %uuid" = holds;
                 line parts: list = holds.split(":");
                 kind = parts[1] as str;

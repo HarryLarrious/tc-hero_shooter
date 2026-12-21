@@ -4,6 +4,12 @@
 //   @pack      send the resource pack again
 // For builders of the plot:
 //   @start     start a match now with everybody in the menu, even alone
+//   @goto a    stand on a site (a or b)      @swap   change sides, to try both alone
+//   @skip      end this phase now        @win    your side takes the round
+//   @half      jump to round 12          @last   jump to match point, 12-11
+//   @hit       lose 40 health            @blind   flash yourself
+//   @mirror    see your own rig (press F5)
+//   @debug     how hard the plot works
 //   @stop      end the match      @range build   build the practice range
 
 playerevent join {
@@ -119,11 +125,11 @@ process playerLoop() {
                     if (p == "live" || p == "planted") {
                         kill(me, me, "the long way down", 0);
                     } else {
-                        default.teleport(global "uiPlace %uuid");
+                        moveTo(global "uiPlace %uuid");
                     }
                 }
             } else if (here.y < 70) {
-                default.teleport(rangeAt());
+                moveTo(rangeAt());
             }
             // slowed, or not any more
             line slowed = 0;
@@ -297,6 +303,32 @@ playerevent command {
             }
             launch(all);
         }
+    } else if (event.commandEquals("goto a") && builder == 1) {
+        goSite(1);
+    } else if (event.commandEquals("goto b") && builder == 1) {
+        goSite(2);
+    } else if (event.commandEquals("swap") && builder == 1 && global "place %uuid" == "match") {
+        global "team %uuid" = 3 - global "team %uuid";
+        countLiving();
+        wearRig();
+    } else if (event.commandEquals("skip") && builder == 1) {
+        global "phaseEnd" = now();
+    } else if (event.commandEquals("win") && builder == 1) {
+        global "won" = global "team %uuid";
+    } else if (event.commandEquals("half") && builder == 1) {
+        global "played" = 11;
+        global "score1" = 6;
+        global "score2" = 5;
+    } else if (event.commandEquals("last") && builder == 1) {
+        global "played" = 23;
+        global "score1" = 12;
+        global "score2" = 11;
+    } else if (event.commandEquals("hit") && builder == 1) {
+        hurt(default.uuid, 40, default.uuid, "a test", 0);
+    } else if (event.commandEquals("blind") && builder == 1) {
+        blind(default.uuid, 45);
+    } else if (event.commandEquals("mirror") && builder == 1) {
+        default.setEntityHidden(rigOf(default.uuid), hidden="Disable");
     } else if (event.commandEquals("debug") && builder == 1) {
         start debugReport();
     } else if (event.commandEquals("stop") && builder == 1) {
@@ -305,6 +337,13 @@ playerevent command {
         buildRange();
         default.sendMessage(mini("<gray>Range built"));
     }
+}
+
+function goSite(n: num) {
+    line b = numbers(siteBoxes()[n] as str);
+    line x = ((b[1] as num) + (b[3] as num)) / 2;
+    line z = ((b[2] as num) + (b[4] as num)) / 2;
+    moveTo(floorAt(loc(x, 104, z)));
 }
 
 /** @debug: how hard the plot works, and whether the loops keep up. */
@@ -326,6 +365,20 @@ process debugReport() {
             names = names + " " + name;
         }
     }
+    line rig = rigOf(default.uuid);
+    line parts = rig.len();
+    line alive = 0;
+    line off = 0;
+    line here: loc = default.location;
+    for (line r of rig) {
+        if (game.hasEntitiesWithUUID(r as str)) {
+            alive += 1;
+            select entitiesByUUID(r as str);
+            off = num.max(off, dist3(here, selectedEntity.location));
+            select reset;
+        }
+    }
+    default.sendMessage("DBG rig parts=%var(parts) alive=%var(alive) furthest=%var(off)");
     default.sendMessage("DBG ticks=%var(ticks) loops=%var(loops) shots=%var(shots) cpu=%var(cpu)..%var(cpu2) clipsReady=%var(ready) missing:%var(names)");
 }
 declare global "beats %uuid": num;
