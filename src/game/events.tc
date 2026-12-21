@@ -8,6 +8,7 @@
 
 playerevent join {
     line me: str = default.uuid;
+    global "ready %uuid" = 0;
     if (game.playerCount <= 1) {
         // first one in: the plot starts clean
         select allEntities;
@@ -25,9 +26,9 @@ playerevent join {
         global "barriers" = [];
         global "living1" = [];
         global "living2" = [];
-        loadGuns();
-        loadClips();
-        placeDummies();
+        global "clipsReady" = 0;
+        start loadGuns();
+        start loadClips();
         start plotLoop();
         start moveDummies();
     }
@@ -36,6 +37,7 @@ playerevent join {
     global "party %uuid" = me;
     global "invite %uuid" = "";
     global "ui %uuid" = "";
+    global "uiOpening %uuid" = 0;
     global "team %uuid" = 0;
     global "alive %uuid" = 0;
     global "hero %uuid" = num.random(1, 5);
@@ -60,9 +62,10 @@ playerevent join {
     default.setInstantRespawn(instantRespawn="Enable");
     default.clearInventory();
     default.setNameTagVisible(visible="Disable");
-    sendPack();
     start playerLoop();
     start rigLoop();
+    global "ready %uuid" = 1;
+    sendPack();
     refreshMenus(game.plotPlayerUUIDs as list[str]);
 }
 
@@ -152,6 +155,7 @@ process playerLoop() {
             default.setFoodLevel(6);
         }
         beat += 1;
+        global "beats %uuid" = beat;
         wait(1);
     }
 }
@@ -241,8 +245,14 @@ lscancel playerevent dropItem {
     default.sendActionBar(mini("<gray>Hands full"));
 }
 
-lscancel playerevent takeDamage { }
-lscancel playerevent clickInventorySlot { }
+// Minecraft's own damage is off, falls too (hurt() does all of it)
+lscancel playerevent takeDamage {
+    event.cancel();
+}
+
+lscancel playerevent clickInventorySlot {
+    event.cancel();
+}
 
 playerevent dismount {
     if (uiScreen() != "") {
@@ -287,6 +297,8 @@ playerevent command {
             }
             launch(all);
         }
+    } else if (event.commandEquals("debug") && builder == 1) {
+        start debugReport();
     } else if (event.commandEquals("stop") && builder == 1) {
         closeMatch();
     } else if (event.commandEquals("range build") && builder == 1) {
@@ -294,6 +306,30 @@ playerevent command {
         default.sendMessage(mini("<gray>Range built"));
     }
 }
+
+/** @debug: how hard the plot works, and whether the loops keep up. */
+process debugReport() {
+    line t = now();
+    line b = global "beats %uuid";
+    line s = global "shots %uuid";
+    line cpu = game.cpuUsage;
+    wait(40);
+    line ticks = now() - t;
+    line loops = global "beats %uuid" - b;
+    line shots = global "shots %uuid" - s;
+    line cpu2 = game.cpuUsage;
+    line ready = global "clipsReady";
+    line names: str = "";
+    for (line n of clipNames()) {
+        line name: str = n as str;
+        if (!var.isType(global "clip %var(name)", type="List")) {
+            names = names + " " + name;
+        }
+    }
+    default.sendMessage("DBG ticks=%var(ticks) loops=%var(loops) shots=%var(shots) cpu=%var(cpu)..%var(cpu2) clipsReady=%var(ready) missing:%var(names)");
+}
+declare global "beats %uuid": num;
+declare global "shots %uuid": num;
 
 /** Walk out of a match: it counts as a death, and the round goes on without you. */
 function leaveMatch() {

@@ -23,27 +23,18 @@ declare global "clipsReady": num;
 function readFrame(s: str): list {
     line out: list = [];
     for (line p of s.split(";")) {
-        line m: list[num] = [];
-        line k = 0;
-        repeat (line i to 13) {
-            line n = num.parse((p as str).split(",")[i] as str);
-            if (i == 1) {
-                k = n;
-            } else {
-                m.append(n);
-            }
-        }
-        m.append(0);
-        m.append(0);
-        m.append(0);
-        m.append(1);
-        out.append([k, m]);
+        line v = numbers(p as str);
+        line k = v[1] as num;
+        v.remove(1);
+        v.append(0, 0, 0, 1);
+        out.append([k, v]);
     }
     return out;
 }
 
-/** Read every clip once, so nothing is parsed while the game runs. */
-function loadClips() {
+/** Read every clip once, so nothing is parsed while the game runs. A frame a
+    tick: all at once is more than DiamondFire allows a thread. */
+process loadClips() {
     for (line n of clipNames()) {
         line name: str = n as str;
         line rows = clipText(name);
@@ -53,6 +44,7 @@ function loadClips() {
         line frames: list = [];
         repeat (line i to rows.len() - 1) {
             frames.append(readFrame(rows[i + 1] as str));
+            wait(1);
         }
         global "clip %var(name)" = frames;
         wait(1);
@@ -62,6 +54,7 @@ function loadClips() {
         line frames: list = [];
         for (line r of aimText(kind)) {
             frames.append(readFrame(r as str));
+            wait(1);
         }
         global "aim %var(kind)" = frames;
         wait(1);
@@ -136,6 +129,9 @@ function dropRig(id: str) {
 
 /** Hide the player's body and put their character on them. */
 function wearRig() {
+    while (global "clipsReady" != 1) {
+        wait(5);
+    }
     dropRig(default.uuid);
     default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="None");
     default.setNameTagVisible(visible="Disable");

@@ -28,6 +28,7 @@ declare global "living1": list[str];
 declare global "living2": list[str];
 
 // ---- players
+declare global "ready %uuid": num;      // 1 once joining has finished
 declare global "place %uuid": str;      // "menu", "match" or "range"
 declare global "place %var(id)": str;
 declare global "hero %uuid": num;

@@ -86,29 +86,24 @@ vec4 hs_style(int s, vec2 uv, vec2 size, vec2 screen, vec2 look, float t) {
     float sheen = smoothstep(0.10, 0.0, abs(fract((p.x + p.y) / (size.x + 90.0) - t * 0.35) - 0.5) - 0.02);
     vec3 fill = vec3(0.07, 0.10, 0.155);
     vec3 edge = vec3(0.27, 0.36, 0.46);
-    float a = 0.90;
+    float a = 1.0;                 // solid: what's behind may be drawn later
     if (s == 2 || s == 7) {                                      // hovered, and the big play button
         fill = mix(vec3(0.93, 0.32, 0.20), vec3(1.0, 0.50, 0.30), uv.x) + sheen * (s == 7 ? 0.16 : 0.10);
         edge = vec3(1.0, 0.78, 0.62);
-        a = 1.0;
     } else if (s == 3) {                                         // plain panel
         fill = vec3(0.045, 0.065, 0.11);
         edge = vec3(0.16, 0.23, 0.31);
-        a = 0.86;
     } else if (s == 5) {                                         // hovered card
         fill = mix(vec3(0.13, 0.20, 0.28), vec3(0.34, 0.15, 0.13), uv.y) + sheen * 0.06;
         edge = vec3(1.0, 0.46, 0.32);
-        a = 0.97;
     } else if (s == 4) {                                         // card
         fill = mix(vec3(0.10, 0.145, 0.21), vec3(0.055, 0.075, 0.12), uv.y);
     } else if (s == 6) {                                         // chosen card
         fill = mix(vec3(0.17, 0.19, 0.22), vec3(0.30, 0.22, 0.10), uv.y);
         edge = vec3(1.0, 0.80, 0.36);
-        a = 0.97;
     } else if (s == 8) {                                         // can't be pressed
         fill = vec3(0.055, 0.07, 0.10);
         edge = vec3(0.12, 0.15, 0.20);
-        a = 0.75;
     } else if (s == 9) {                                         // a rule under a heading
         return vec4(mix(vec3(1.0, 0.42, 0.29), vec3(0.36, 0.90, 0.78), uv.x), (1.0 - uv.x) * 0.9);
     }

@@ -49,6 +49,7 @@ function uiScreen(): str {
 /** A display at the eye showing `t`, scaled and moved in canvas units, `z` nearer the viewer. */
 function uiSpawn(t: txt, sx: num, sy: num, x: num, y: num, z: num): str {
     game.spawnTextDisplay(global "uiEye %uuid", t);
+    lastEntity.setDisplayBillboard(type="Fixed");
     lastEntity.setTextDisplayBackground("#000000", 0);
     lastEntity.setTextDisplayTextShadow(textShadow="Disable");
     lastEntity.setTextDisplayLineWidth(1000);
@@ -112,33 +113,82 @@ function uiPortrait(hero: num, x: num, y: num, h: num) {
 function uiOpen(screen: str) {
     line me: str = default.uuid;
     if (uiScreen() == "") {
+        global "ui %uuid" = screen;         // at once: nothing else may open one meanwhile
+        global "uiHits %uuid" = [];
+        global "uiOpening %uuid" = 1;
         line spot: loc = default.location;
         global "uiYaw %uuid" = spot.yaw;
         global "uiPlace %uuid" = spot;
         if (global "place %uuid" == "menu" || screen == "select") {
             spot = loc(400.5, 230, 140.5, 0, 0);
         }
-        game.spawnInteractionEntity(loc(spot.x, spot.y, spot.z, 0, 0), 0.6, 0.4);
-        global "uiSeat %uuid" = lastEntity.uuid;
-        default.teleport(loc(spot.x, spot.y, spot.z, 0, 0));
-        default.rideEntity(global "uiSeat %uuid");
+        uiSit(loc(spot.x, spot.y, spot.z, 0, 0));
         line blank: item = item("paper").setModel("hs:blank").setTooltipVisible(tooltip="Disable");
         default.setHotbarItems(blank, blank, blank, blank, blank, blank, blank, blank, blank);
         default.setHotbarSlot(5);
-        wait(3);
         line eye: loc = default.eyeLocation;
         global "uiEye %uuid" = loc(eye.x, eye.y, eye.z, 0, 0);
         global "uiEnts %uuid" = [];
         global "uiCursor %uuid" = uiSpawn(mini("<#FA00CA><font:hs:ui>c"), 1, 1, 5.5, 6, 0.17);
         default.setRotation(0, 0);
-        global "ui %uuid" = screen;
         global "uiArg %uuid" = 0;
+        global "uiOpening %uuid" = 0;
+        if (uiScreen() == "") {
+            uiStand();                      // closed again before it was up
+            return;
+        }
         uiDraw();
         start uiLoop();
         return;
     }
     global "ui %uuid" = screen;
-    uiDraw();
+    if (global "uiOpening %uuid" == 0) {
+        uiDraw();
+    }
+}
+declare global "uiOpening %uuid": num;
+
+/** Go to a spot and sit there. A teleport into another part of the plot takes a
+    moment, and a seat mounted before it's done is lost: wait to arrive first. */
+function uiSit(spot: loc) {
+    line tries = 0;
+    while (tries < 60 && (tries == 0 || dist3(default.location, spot) > 1)) {
+        if (tries % 20 == 0) {
+            default.teleport(spot);
+        }
+        tries += 1;
+        wait(1);
+    }
+    global "uiSpot %uuid" = spot;
+    global "uiSeat %uuid" = "";
+    tries = 0;
+    while (tries < 40 && !default.isRidingEntity()) {
+        uiMount();
+        tries += 1;
+        wait(1);
+    }
+    wait(7);          // the ride settles, and with it the eye
+}
+
+declare global "uiSpot %uuid": loc;
+
+/** Get on the seat, and make a new one if it's gone: one spawned while its part
+    of the plot is still loading can vanish. */
+function uiMount() {
+    line seat: str = global "uiSeat %uuid";
+    line there = 0;
+    if (seat != "") {
+        if (game.hasEntitiesWithUUID(seat)) {
+            there = 1;
+        }
+    }
+    if (there == 0) {
+        default.teleport(global "uiSpot %uuid");
+        game.spawnInteractionEntity(global "uiSpot %uuid", 0.8, 0.6);
+        seat = lastEntity.uuid;
+        global "uiSeat %uuid" = seat;
+    }
+    default.rideEntity(seat);
 }
 
 /** Build the open screen, then take the old one away. */
@@ -158,6 +208,13 @@ function uiClose() {
         return;
     }
     global "ui %uuid" = "";
+    if (global "uiOpening %uuid" == 0) {
+        uiStand();
+    }
+}
+
+/** Take the menu's pieces away and get off the seat. */
+function uiStand() {
     removeEntities(global "uiEnts %uuid");
     global "uiEnts %uuid" = [];
     global "uiHits %uuid" = [];
@@ -186,6 +243,8 @@ function refreshMenus(ids: list[str]) {
     }
 }
 
+declare global "uiLoops %uuid": num;
+
 /** Where the cursor is on the canvas: 5 units a degree, as in the shader. */
 function uiPoint(): vec {
     line l: loc = default.location;
@@ -195,10 +254,15 @@ function uiPoint(): vec {
 
 process uiLoop() {
     line me: str = default.uuid;
-    line seat: str = global "uiSeat %uuid";
-    while (uiScreen() != "" && global "uiSeat %uuid" == seat && game.plotPlayerUUIDs.find(me) > 0) {
+    global "uiLoops %uuid" += 1;
+    line run = global "uiLoops %uuid";
+    while (uiScreen() != "" && global "uiLoops %uuid" == run && game.plotPlayerUUIDs.find(me) > 0) {
         if (global "uiDirty %uuid" == 1) {
             uiDraw();
+        }
+        // thrown off the seat: back onto it
+        if (!default.isRidingEntity()) {
+            uiMount();
         }
         line c = uiPoint();
         // keep the camera where the cursor stays on the window

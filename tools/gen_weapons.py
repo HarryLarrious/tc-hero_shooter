@@ -281,6 +281,10 @@ MODELS = {
 }
 
 
+# the Rampart's scope tube would fill the window: aimed, it has a frame sight instead
+AIMED = {"rampart": rifle("violet", "frame2", "frame", barrel=6.4, maglen=3.6, lean=4, slab=.5, zfore=-6)}
+
+
 def uv(c, w, h):
     n = KEYS.index(c)
     x, y = n % 4 * 4, n // 4 * 4                # 0..16 texture units, 4 a tile
@@ -364,9 +368,14 @@ def main():
             write(HS / f"models/item/{k}_held.json", {"textures": skin, "elements": held(k, els)})
             write(HS / f"items/{k}_held.json", {"model": {"type": "minecraft:model", "model": f"hs:item/{k}_held"}})
             ads = json.loads(json.dumps(disp))
-            sight = 11.75 if W_KIND.get(k) in (R, S) else 12.1 if W_KIND.get(k) == N else 11.4
-            ads["firstperson_righthand"] = {"rotation": [0, 0, 0], "translation": [-9.04 * 1.0, round(8.32 - (sight - 8) * .72 - 5.6, 2), -1], "scale": [.72] * 3}
-            write(HS / f"models/item/{k}_ads.json", {"parent": f"hs:item/{k}", "display": ads})
+            # the height of its sight goes to the middle of the window (the hand sits .56, -.52, -.72 blocks off it)
+            sight = {"picket": 11.24, "rampart": 12.28, "hornet": 11.29, "shade": 11.29, "grinder": 11.74, "leviathan": 11.74}.get(k, 11.78)
+            ads["firstperson_righthand"] = {"rotation": [0, 0, 0], "translation": [-8.96, round(8.32 - (sight - 8) * .72, 2), -1], "scale": [.72] * 3}
+            # aimed, a sight is an open frame: item models can't be see-through glass
+            aimed = AIMED.get(k, g)
+            clear = Gun()
+            clear.b = [b for b in aimed.b if b[0] != "lens"]
+            write(HS / f"models/item/{k}_ads.json", {"textures": skin, "elements": elements(clear), "display": ads})
             write(HS / f"items/{k}_ads.json", {"model": {"type": "minecraft:model", "model": f"hs:item/{k}_ads"}, "hand_animation_on_swap": False})
 
     # the plot's tables

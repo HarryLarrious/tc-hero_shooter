@@ -22,7 +22,7 @@ function numbers(s: str): list[num] {
     return out;
 }
 
-function loadGuns() {
+process loadGuns() {
     line a: list = [];
     line b: list = [];
     line c: list = [];
@@ -42,6 +42,7 @@ function loadGuns() {
             rows.append(numbers(r as str));
         }
         c.append(rows);
+        wait(1);
     }
     global "spec" = a;
     global "falloff" = b;
@@ -173,6 +174,9 @@ function equip(s: num) {
     default.setHotbarSlot(s);
     line gun = heldGun();
     line draw = 10;
+    if (s >= 4 && s <= 7) {
+        draw = 4;
+    }
     if (gun > 0) {
         draw = gunStat(gun, 3);
     }
@@ -329,6 +333,7 @@ function fire(gun: num) {
     } else {
         global "mag2 %uuid" -= 1;
     }
+    global "shots %uuid" += 1;
     line ads = global "ads %uuid";
     line low = global "low %uuid";
     line n = num.floor(global "spray %uuid") + 1;
