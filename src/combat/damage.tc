@@ -1,0 +1,140 @@
+// Health, armour, kills and what they pay. Minecraft's own damage is off:
+// every hit goes through hurt().
+
+/** Take `amount` from a player or a target. Armour soaks two thirds until it's gone. */
+function hurt(id: str, amount: num, by: str, how: str, head: num) {
+    if (amount <= 0) {
+        return;
+    }
+    line t: loc = global "at %var(id)";
+    if (id != by) {
+        select playersByName(by);
+        if (head == 1) {
+            selected.playSound(snd("Amethyst Block Chime", 1.9, 1.6));
+        } else {
+            selected.playSound(snd("Arrow Hit Player", 1.5, 0.5));
+        }
+        select reset;
+    }
+    allPlayers.displayParticleEffect(par("Damage Indicator"), loc(t.x, t.y + 1.2, t.z));
+    if (id.startsWith("target")) {
+        dummyHit(id, amount, by, how, head);
+        return;
+    }
+    line p: str = global "phase";
+    if (global "alive %var(id)" != 1 || (p != "live" && p != "planted")) {
+        return;
+    }
+    line soak = num.min(global "armour %var(id)", num.round(amount * 0.66));
+    global "armour %var(id)" -= soak;
+    global "hp %var(id)" -= amount - soak;
+    if (global "hp %var(id)" <= 0) {
+        kill(id, by, how, head);
+        return;
+    }
+    select playersByName(id);
+    selected.playSound(snd("Player Hurt", 1, 0.9));
+    selected.sendTitle(mini(overlay(22)), mini(""), 3, 0, 9);
+    select reset;
+}
+
+function kill(id: str, by: str, how: str, head: num) {
+    line at: loc = global "at %var(id)";
+    global "alive %var(id)" = 0;
+    global "hp %var(id)" = 0;
+    global "deaths %var(id)" += 1;
+    global "fell %var(id)" = at;
+    global "ult %var(id)" = num.min(ultCost(global "hero %var(id)"), global "ult %var(id)" + 1);
+    countLiving();
+    if (by != id && by != "") {
+        global "kills %var(by)" += 1;
+        global "streak %var(by)" += 1;
+        global "credits %var(by)" = num.min(9000, global "credits %var(by)" + 200);
+        global "ult %var(by)" = num.min(ultCost(global "hero %var(by)"), global "ult %var(by)" + 1);
+        if (now() < global "ultEnds %var(by)") {
+            global "hp %var(by)" = 100;             // Ember's Wildfire
+        }
+        select playersByName(by);
+        selected.playSound(snd("Experience Orb Pickup", 0.9, 1.4));
+        selected.playSound(snd("Pling", 1.6, 1.2));
+        start afterKill(targetMode="For each in selection");
+        select reset;
+    }
+    line mark: str = "";
+    if (head == 1) {
+        mark = " <#FF6B4A>headshot";
+    }
+    announce(teamColour(global "team %var(by)") + nameOf(by) + " <gray>" + how + mark + " <dark_gray>> " + teamColour(global "team %var(id)") + nameOf(id));
+    line rig = rigOf(id);
+    if (rig.len() == 7) {
+        start fallDown(rig, at, global "round");
+        global "rig %var(id)" = [];
+    }
+    allPlayers.playSound(snd("Player Death", 0.9, 1), at);
+    if (global "holder" == id) {
+        dropCharge(at);
+    }
+    select playersByName(id);
+    selected.setToSpectatorMode();
+    selected.sendTitle(mini("<#FF6B4A>Eliminated"), mini("<gray>by " + nameOf(by) + " with " + how), 40, 2, 10);
+    start died(targetMode="For each in selection");
+    select reset;
+}
+
+/** Runs as somebody who just got a kill. */
+process afterKill() {
+    line hero = global "hero %uuid";
+    // the duelists' signatures come back with two kills
+    if (hero <= 2 && global "streak %uuid" >= 2 && global "charge6 %uuid" == 0) {
+        global "charge6 %uuid" = 1;
+        global "streak %uuid" = 0;
+        default.playSound(snd("Beacon Activate", 1.8, 0.8));
+    }
+    if (global "knives %uuid" > 0) {
+        global "knives %uuid" = 5;
+    }
+}
+
+/** Runs as somebody who was just killed. */
+process died() {
+    global "gun1 %uuid" = 0;
+    global "gun2 %uuid" = 1;
+    global "armour %uuid" = 0;
+    global "ads %uuid" = 0;
+    global "work %uuid" = 0;
+    global "knives %uuid" = 0;
+    global "ultEnds %uuid" = 0;
+    default.clearInventory();
+    moveAt(4.3);
+    zoomTo(1);
+}
+
+function heal(id: str, amount: num) {
+    if (global "alive %var(id)" != 1) {
+        return;
+    }
+    line at: loc = global "at %var(id)";
+    global "hp %var(id)" = num.min(100, global "hp %var(id)" + amount);
+    allPlayers.displayParticleEffect(par("Happy Villager", amount=6, spreadHoriz=0.4, spreadVert=0.7), loc(at.x, at.y + 1, at.z));
+}
+
+function teamColour(team: num): str {
+    if (team == global "attackers") {
+        return "<#FF9A5C>";
+    }
+    return "<#4FD8C4>";
+}
+
+/** Hurt everybody of the other team within `r` of a spot who isn't behind a wall. */
+function burst(at: loc, r: num, amount: num, team: num, by: str, how: str) {
+    for (line p of foesOf(team)) {
+        line id: str = p as str;
+        line t: loc = global "at %var(id)";
+        line chest: loc = loc(t.x, t.y + 1, t.z);
+        if (dist3(at, chest) <= r) {
+            if (clear(loc(at.x, at.y + 0.4, at.z), chest) == 1) {
+                hurt(id, amount, by, how, 0);
+            }
+        }
+    }
+}

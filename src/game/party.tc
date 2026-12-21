@@ -1,0 +1,116 @@
+// Parties: up to five who queue together and land on one team. Somebody's party
+// is kept as its leader's UUID; alone, that's their own.
+
+declare global "party %var(id)": str;
+declare global "party %uuid": str;
+declare global "invite %var(id)": str;      // who invited them, "" nobody
+declare global "invite %uuid": str;
+declare global "inviteEnds %var(id)": num;
+declare global "inviteEnds %uuid": num;
+
+/** Everybody in a player's party, the leader first. */
+function partyOf(id: str): list[str] {
+    line lead: str = global "party %var(id)";
+    line out: list[str] = [lead];
+    for (line p of game.plotPlayerUUIDs) {
+        line who: str = p as str;
+        if (who != lead && global "party %var(who)" == lead) {
+            out.append(who);
+        }
+    }
+    return out;
+}
+declare global "party %var(who)": str;
+
+function tellPlayer(id: str, s: str) {
+    select playersByName(id);
+    selected.sendMessage(mini(s));
+    selected.playSound(snd("Bell", 1.4, 0.8));
+    select reset;
+}
+
+function invitePlayer(id: str) {
+    line me: str = default.uuid;
+    if (partyOf(me).len() >= 5) {
+        default.sendMessage(mini("<#FF6B4A>Your party is full"));
+        return;
+    }
+    global "invite %var(id)" = global "party %uuid";
+    global "inviteEnds %var(id)" = now() + 1200;
+    tellPlayer(id, "<#5CE6C6>" + nameOf(me) + " <white>invited you to their party. <gray>Answer under Party, or type @accept");
+    default.sendMessage(mini("<gray>Invited <white>" + nameOf(id)));
+    refreshMenus([id]);
+}
+
+/** Whose invitation is open, "" none. */
+function openInvite(): str {
+    if (var.isType(global "invite %uuid", type="String")) {
+        if (global "invite %uuid" != "" && now() < global "inviteEnds %uuid" && game.plotPlayerUUIDs.find(global "invite %uuid") > 0) {
+            return global "invite %uuid";
+        }
+    }
+    return "";
+}
+
+function acceptInvite() {
+    line lead = openInvite();
+    global "invite %uuid" = "";
+    if (lead == "" || partyOf(lead).len() >= 5) {
+        default.sendMessage(mini("<gray>That invitation is gone"));
+        return;
+    }
+    line me: str = default.uuid;
+    leaveParty(me);
+    global "party %uuid" = lead;
+    unqueue(me);
+    line all = partyOf(lead);
+    for (line p of all) {
+        tellPlayer(p as str, "<#5CE6C6>" + nameOf(me) + " <white>joined the party");
+    }
+    refreshMenus(all);
+}
+
+/** Take a player out of their party. If they led it, the next one leads. */
+function leaveParty(id: str) {
+    line all = partyOf(id);
+    if (all.len() > 1 && (all[1] as str) == id) {
+        line lead: str = all[2] as str;
+        for (line p of all) {
+            line who: str = p as str;
+            global "party %var(who)" = lead;
+        }
+    }
+    global "party %var(id)" = id;
+    unqueue(id);
+    if (all.len() > 1) {
+        for (line p of all) {
+            tellPlayer(p as str, "<#5CE6C6>" + nameOf(id) + " <white>left the party");
+        }
+        refreshMenus(all);
+    }
+}
+
+function unqueue(id: str) {
+    line i = global "queue".find(id);
+    if (i > 0) {
+        global "queue".remove(i);
+    }
+}
+
+/** The leader puts the whole party in the queue, or takes it out. */
+function toggleQueue() {
+    line all = partyOf(default.uuid);
+    if ((all[1] as str) != default.uuid) {
+        default.sendMessage(mini("<gray>Only the party's leader can start"));
+        return;
+    }
+    line leaving = global "queue".find(default.uuid);
+    for (line p of all) {
+        line id: str = p as str;
+        unqueue(id);
+        if (leaving == 0) {
+            global "queue".append(id);
+        }
+    }
+    refreshMenus(game.plotPlayerUUIDs as list[str]);
+}

@@ -1,0 +1,18 @@
+{
+    "version": "0.2.0",
+    "run": [
+        {
+            "name": "Terracotta",
+            "type": "terracotta",
+            "request": "launch",
+            "arguments": {
+                "folder": "${workspaceFolder}",
+                "plotSize": 300,
+                "plotIds": [35000130],
+                "exportMode": "sendToCodeClient",
+                "autoSwitchToDev": true,
+                "alwaysReplace": []
+            }
+        }
+    ]
+}

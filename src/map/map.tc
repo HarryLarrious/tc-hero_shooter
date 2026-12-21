@@ -1,0 +1,184 @@
+// Zephyr Dock: barriers before the round, the two sites and the charge.
+// Where things are comes from src/generated/map.tc.
+
+/** Close the way out of each side's start: barrier blocks nobody can pass, and
+    an energy wall on each that the pack's shader draws. */
+function raiseBarriers() {
+    dropBarriers();
+    fillBarriers("barrier");
+    line ids: list[str] = [];
+    for (line s of barrierFaces()) {
+        line v = numbers(s as str);
+        game.spawnItemDisplay(loc(v[1] as num, v[2] as num, v[3] as num, 0, v[4] as num), item("paper").setModel("hs:fx_barrier"));
+        lastEntity.setDisplayScale(v[5] as num, v[6] as num, 1);
+        lastEntity.setDisplayCullingSize(0, 0);
+        lastEntity.setDisplayBrightness(15, 15);
+        ids.append(lastEntity.uuid);
+    }
+    global "barriers" = ids;
+}
+
+function fillBarriers(block: str) {
+    for (line s of barrierBoxes()) {
+        line v = numbers(s as str);
+        game.setRegion(item(block), loc(v[1] as num, v[2] as num, v[3] as num), loc(v[4] as num, v[5] as num, v[6] as num));
+    }
+}
+
+function dropBarriers() {
+    if (var.isType(global "barriers", type="List")) {
+        removeEntities(global "barriers" as list[str]);
+    }
+    global "barriers" = [];
+    fillBarriers("air");
+}
+
+/** The site a spot is on: 1 A, 2 B, 0 neither. */
+function siteAt(at: loc): num {
+    repeat (line i to 2) {
+        line b = numbers(siteBoxes()[i] as str);
+        if (at.x >= (b[1] as num) && at.x <= (b[3] as num) && at.z >= (b[2] as num) && at.z <= (b[4] as num) && at.y > 95 && at.y < 105) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+/** Put the charge on the ground at a spot, for anybody to see. */
+function showCharge(at: loc) {
+    line f = floorAt(at);
+    global "chargeAt" = f;
+    game.spawnItemDisplay(loc(f.x, f.y + 0.5, f.z), item("paper").setModel("hs:charge"));
+    global "chargeEnt" = lastEntity.uuid;
+}
+
+function hideCharge() {
+    if (var.isType(global "chargeEnt", type="String")) {
+        if (global "chargeEnt" != "") {
+            removeEntities([global "chargeEnt"]);
+        }
+    }
+    global "chargeEnt" = "";
+}
+
+function dropCharge(at: loc) {
+    global "holder" = "";
+    showCharge(at);
+    for (line p of living(global "attackers")) {
+        select playersByName(p as str);
+        selected.sendMessage(mini("<#C8A8FF>The charge was dropped"));
+        select reset;
+    }
+}
+
+function workBar(what: str, part: num) {
+    line full = num.floor(part * 24);
+    default.sendActionBar(mini("<white>" + what + " <#C8A8FF>" + ("|").repeat(full) + "<dark_gray>" + ("|").repeat(24 - full)));
+}
+
+/** Planting (4 seconds), defusing (7, with a checkpoint half way) and picking up; every tick. */
+function chargeTick() {
+    line p: str = global "phase";
+    line here: loc = global "at %uuid";
+    line busy = 0;
+    if (p == "live" && global "holder" == default.uuid) {
+        if (global "slot %uuid" == 8 && now() <= global "trigger %uuid" + 1 && global "air %uuid" == 0 && siteAt(here) > 0) {
+            busy = 1;
+            global "work %uuid" += 1;
+            if (global "work %uuid" % 8 == 1) {
+                allPlayers.playSound(snd("Bit", 0.9, 0.7), here);
+            }
+            workBar("Planting", global "work %uuid" / 80);
+            if (global "work %uuid" >= 80) {
+                planted(here);
+                return;
+            }
+        }
+    } else if (p == "live" && global "holder" == "" && global "team %uuid" == global "attackers") {
+        if (dist3(here, global "chargeAt") < 1.8) {
+            hideCharge();
+            global "holder" = default.uuid;
+            default.setItemInSlot(item("paper").setModel("hs:charge").setName(mini("<!i><#C8A8FF>The charge")), 8);
+            default.sendMessage(mini("<#C8A8FF>You have the charge. <gray>Slot 8, then hold right click on a site"));
+            default.playSound(snd("Item Pickup", 1, 1));
+        }
+    } else if (p == "planted" && global "team %uuid" != global "attackers") {
+        if (global "low %uuid" == 1 && dist3(here, global "chargeAt") < 2.6) {
+            busy = 1;
+            if (global "work %uuid" == 0 && global "defused" >= 70) {
+                global "work %uuid" = 70;          // somebody got it half way
+            }
+            global "work %uuid" += 1;
+            global "defused" = num.max(global "defused", global "work %uuid");
+            if (global "work %uuid" % 10 == 1) {
+                allPlayers.playSound(snd("Bit", 1.7, 0.9), here);
+            }
+            workBar("Defusing", global "work %uuid" / 140);
+            if (global "work %uuid" >= 140) {
+                global "ult %uuid" = num.min(ultCost(global "hero %uuid"), global "ult %uuid" + 1);
+                announce("<#4FD8C4>" + nameOf(default.uuid) + " <white>defused the charge");
+                global "work %uuid" = 0;
+                global "won" = global "team %uuid";
+                setPace();
+                return;
+            }
+        }
+    }
+    if (busy == 0 && global "work %uuid" > 0) {
+        global "work %uuid" = 0;
+        setPace();
+    } else if (global "work %uuid" == 1) {
+        setPace();
+    }
+}
+declare global "defused": num;
+
+function planted(at: loc) {
+    global "work %uuid" = 0;
+    global "holder" = "";
+    global "defused" = 0;
+    global "ult %uuid" = num.min(ultCost(global "hero %uuid"), global "ult %uuid" + 1);
+    for (line p of fighters()) {
+        line id: str = p as str;
+        if (global "team %var(id)" == global "attackers") {
+            global "credits %var(id)" = num.min(9000, global "credits %var(id)" + 300);
+        }
+    }
+    default.setItemInSlot(item("air"), 8);
+    showCharge(at);
+    global "phase" = "planted";
+    global "phaseEnd" = now() + 900;
+    line names: list[str] = ["A", "B"];
+    headline("<#C8A8FF>Charge planted", "<gray>Site " + (names[siteAt(at)] as str) + ", 45 seconds", 30);
+    chime(snd("Wither Spawn", 1.8, 0.4));
+    equip(global "last %uuid");
+    start ticking(global "round");
+}
+
+/** The charge beeps faster and faster. */
+process ticking(rnd: num) {
+    line at: loc = global "chargeAt";
+    while (global "round" == rnd && global "phase" == "planted") {
+        line left = global "phaseEnd" - now();
+        allPlayers.playSound(snd("Pling", 1.4, 2.5), at);
+        allPlayers.displayParticleEffect(par("Witch", amount=5, spreadHoriz=0.3, spreadVert=0.4), loc(at.x, at.y + 0.8, at.z));
+        wait(num.clamp(num.floor(left / 45), 2, 20));
+    }
+}
+
+/** Time's up on a planted charge: everybody near it dies. */
+function blowUp() {
+    line at: loc = global "chargeAt";
+    hideCharge();
+    allPlayers.displayParticleEffect(par("Explosion Emitter", amount=8, spreadHoriz=5, spreadVert=2), at);
+    allPlayers.displayParticleSphere(par("Reverse Portal"), at, 26);
+    chime(snd("Explode", 0.5, 3));
+    for (line p of fighters()) {
+        line id: str = p as str;
+        if (global "alive %var(id)" == 1) {
+            if (dist3(at, global "at %var(id)") < 17) {
+                kill(id, id, "the charge", 0);
+            }
+        }
+    }
+}

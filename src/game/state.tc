@@ -1,0 +1,239 @@
+// Everything the game remembers about the plot and each player, and the small
+// helpers every other file uses. A player's values are kept under their UUID;
+// the %var(id) names are the same variables, for a player held in `id`.
+//
+// Hotbar: 1 primary, 2 sidearm, 3 knife, 4 5 6 abilities, 7 ultimate,
+// 8 the charge, 9 the shop.
+
+// ---- the match
+declare global "phase": str;            // "idle", "select", "buy", "live", "planted", "over"
+declare global "phaseEnd": num;         // tick the phase runs out
+declare global "match": num;            // goes up with every match: ends old loops
+declare global "round": num;            // goes up with every round: ends old effects
+declare global "played": num;           // rounds finished this match
+declare global "score1": num;
+declare global "score2": num;
+declare global "attackers": num;        // team attacking, 1 or 2
+declare global "won": num;              // team that has just won the round, 0 none
+declare global "losses1": num;          // rounds lost in a row
+declare global "losses2": num;
+declare global "holder": str;           // who carries the charge, "" nobody
+declare global "chargeAt": loc;         // where it lies or is planted
+declare global "chargeEnt": str;
+declare global "barriers": list[str];
+declare global "queue": list[str];      // waiting to play
+declare global "queueAt": num;          // tick the queue starts a match, 0 not yet
+declare global "names": dict;           // uuid -> name
+declare global "living1": list[str];
+declare global "living2": list[str];
+
+// ---- players
+declare global "place %uuid": str;      // "menu", "match" or "range"
+declare global "place %var(id)": str;
+declare global "hero %uuid": num;
+declare global "hero %var(id)": num;
+declare global "hero %var(by)": num;
+declare global "locked %uuid": num;
+declare global "locked %var(id)": num;
+declare global "team %uuid": num;
+declare global "team %var(id)": num;
+declare global "team %var(by)": num;
+declare global "alive %uuid": num;
+declare global "alive %var(id)": num;
+declare global "alive %var(by)": num;
+declare global "hp %uuid": num;
+declare global "hp %var(id)": num;
+declare global "hp %var(by)": num;
+declare global "armour %uuid": num;
+declare global "armour %var(id)": num;
+declare global "credits %uuid": num;
+declare global "credits %var(id)": num;
+declare global "credits %var(by)": num;
+declare global "kills %uuid": num;
+declare global "kills %var(id)": num;
+declare global "kills %var(by)": num;
+declare global "deaths %uuid": num;
+declare global "deaths %var(id)": num;
+declare global "at %uuid": loc;         // where they stand, every tick
+declare global "at %var(id)": loc;
+declare global "at %var(by)": loc;
+declare global "low %uuid": num;        // 1 while crouching
+declare global "low %var(id)": num;
+declare global "speed %uuid": num;      // blocks moved last tick
+declare global "air %uuid": num;        // ticks off the ground
+declare global "slot %uuid": num;
+declare global "last %uuid": num;       // weapon slot to go back to after an ability
+declare global "gun1 %uuid": num;       // primary, 0 none
+declare global "gun2 %uuid": num;       // sidearm
+declare global "gun1 %var(id)": num;
+declare global "gun2 %var(id)": num;
+declare global "mag1 %uuid": num;
+declare global "mag2 %uuid": num;
+declare global "spare1 %uuid": num;
+declare global "spare2 %uuid": num;
+declare global "trigger %uuid": num;    // held until this tick
+declare global "nextShot %uuid": num;
+declare global "lastShot %uuid": num;
+declare global "spray %uuid": num;      // bullet of the spray
+declare global "sway %uuid": num;       // which way the spray swings, 1 or -1
+declare global "burst %uuid": num;      // shots left in an aimed burst
+declare global "reload %uuid": num;     // tick it's done, 0 not reloading
+declare global "ads %uuid": num;
+declare global "charge4 %uuid": num;    // ability uses left, by slot
+declare global "charge5 %uuid": num;
+declare global "charge6 %uuid": num;
+declare global "ult %uuid": num;
+declare global "ult %var(id)": num;
+declare global "ult %var(by)": num;
+declare global "ultEnds %uuid": num;    // Ember's ultimate runs until this tick
+declare global "ultEnds %var(by)": num;
+declare global "knives %uuid": num;     // Gale's thrown knives left
+declare global "back6 %uuid": num;      // tick or kill count the signature comes back at
+declare global "streak %var(by)": num;  // kills since the signature was used
+declare global "streak %uuid": num;
+declare global "work %uuid": num;       // ticks spent planting or defusing
+declare global "slowed %uuid": num;     // slowed until this tick
+declare global "slowed %var(id)": num;
+declare global "stunned %uuid": num;
+declare global "stunned %var(id)": num;
+declare global "stunned %var(by)": num;
+declare global "bought %uuid": list[str];   // this round's purchases, for selling back
+
+/** The plot's clock, in ticks. */
+function now(): num {
+    return game.ticksSinceStartup;
+}
+
+function mini(s: str): txt {
+    return txt.parseExpression(s, allowed="Full");
+}
+
+/** A chat line to everybody in the match. */
+function announce(s: str) {
+    for (line p of game.plotPlayerUUIDs) {
+        line id: str = p as str;
+        if (global "place %var(id)" == "match") {
+            select playersByName(id);
+            selected.sendMessage(mini(s));
+            select reset;
+        }
+    }
+}
+
+/** A title to everybody in the match. */
+function headline(big: str, small: str, ticks: num) {
+    for (line p of game.plotPlayerUUIDs) {
+        line id: str = p as str;
+        if (global "place %var(id)" == "match") {
+            select playersByName(id);
+            selected.sendTitle(mini(big), mini(small), ticks, 3, 8);
+            select reset;
+        }
+    }
+}
+
+/** A sound everybody in the match hears, wherever they are. */
+function chime(s: snd) {
+    for (line p of game.plotPlayerUUIDs) {
+        line id: str = p as str;
+        if (global "place %var(id)" == "match") {
+            select playersByName(id);
+            selected.playSound(s);
+            select reset;
+        }
+    }
+}
+
+function nameOf(id: str): str {
+    if (global "names".hasKeys(id)) {
+        return global "names"[id] as str;
+    }
+    return "?";
+}
+
+/** Everybody playing the match, on both teams, alive or not. */
+function fighters(): list[str] {
+    line out: list[str] = [];
+    for (line p of game.plotPlayerUUIDs) {
+        line id: str = p as str;
+        if (global "place %var(id)" == "match") {
+            out.append(id);
+        }
+    }
+    return out;
+}
+
+function living(team: num): list[str] {
+    if (team == 1) {
+        return global "living1";
+    }
+    return global "living2";
+}
+
+/** Rebuild the lists of who is alive (after a death, a revive, a new round). */
+function countLiving() {
+    line a: list[str] = [];
+    line b: list[str] = [];
+    for (line p of fighters()) {
+        line id: str = p as str;
+        if (global "alive %var(id)" == 1) {
+            if (global "team %var(id)" == 1) {
+                a.append(id);
+            } else {
+                b.append(id);
+            }
+        }
+    }
+    global "living1" = a;
+    global "living2" = b;
+}
+
+/** Who a team can hurt. Team 3 is the practice range: its targets. */
+function foesOf(team: num): list[str] {
+    if (team == 3) {
+        return dummyIds();
+    }
+    return living(3 - team);
+}
+
+function dist3(a: loc, b: loc): num {
+    line x = a.x - b.x;
+    line y = a.y - b.y;
+    line z = a.z - b.z;
+    return num.root(x * x + y * y + z * z);
+}
+
+/** Unit vector a location faces. */
+function facing(l: loc): vec {
+    line flat = num.cos(l.pitch);
+    return vec(0 - num.sin(l.yaw) * flat, 0 - num.sin(l.pitch), num.cos(l.yaw) * flat);
+}
+
+/** `d` blocks along the way a location faces. */
+function ahead(l: loc, d: num): loc {
+    line f = facing(l);
+    return loc(l.x + f.x * d, l.y + f.y * d, l.z + f.z * d, l.pitch, l.yaw);
+}
+
+/** 1 when no block is between two spots. */
+function clear(a: loc, b: loc): num {
+    line d = dist3(a, b);
+    if (d < 0.5) {
+        return 1;
+    }
+    line x = b.x - a.x;
+    line z = b.z - a.z;
+    line flat = num.root(x * x + z * z);
+    line from: loc = loc(a.x, a.y, a.z, 0 - num.atan2(b.y - a.y, flat), num.atan2(0 - x, z));
+    line hit: loc = game.raycast(from, d, blockCollision="Solid blocks");
+    if (dist3(a, hit) > d - 0.4) {
+        return 1;
+    }
+    return 0;
+}
+
+/** The floor under a spot. */
+function floorAt(at: loc): loc {
+    line hit: loc = game.raycast(loc(at.x, at.y + 0.2, at.z, 90, 0), 24, blockCollision="Solid blocks");
+    return loc(hit.x, hit.y, hit.z, 0, at.yaw);
+}

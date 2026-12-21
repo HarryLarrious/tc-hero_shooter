@@ -1,0 +1,475 @@
+// A match: choose characters, then rounds until a side has 13 (and is two
+// ahead after 12-12). Every round is a buy phase behind the barriers, then 100
+// seconds to plant the charge or hold it off, then 45 for it to blow. Sides
+// swap after 12 rounds, and every round of overtime. Money follows VALORANT's
+// rules: 800 to start, 3000 for a win, 1900 / 2400 / 2900 for losses in a row,
+// 200 a kill, 300 for a plant, 9000 at most.
+
+function winsNeeded(): num {
+    return 13;
+}
+
+/** Ticks of the buy phase: longer at the start of a half. */
+function buyTicks(): num {
+    if (global "played" == 0 || global "played" == 12) {
+        return 900;
+    }
+    return 600;
+}
+
+function setPhase(name: str, ticks: num) {
+    global "phase" = name;
+    global "phaseEnd" = now() + ticks;
+}
+
+/** Split players into two teams of five at most, keeping parties together where they fit. */
+function makeTeams(ids: list[str]) {
+    line ones = 0;
+    line twos = 0;
+    line done: list[str] = [];
+    for (line p of ids) {
+        if (done.find(p as str) > 0) {
+            continue;
+        }
+        line group: list[str] = [];
+        for (line m of partyOf(p as str)) {
+            if (ids.find(m as str) > 0 && done.find(m as str) == 0) {
+                group.append(m as str);
+            }
+        }
+        for (line m of group) {
+            line id: str = m as str;
+            done.append(id);
+            line team = 1;
+            // the first of a party picks the emptier team, the rest follow while there's room
+            if (group.find(id) > 1) {
+                line lead: str = group[1] as str;
+                team = global "team %var(lead)";
+                if ((team == 1 && ones >= 5) || (team == 2 && twos >= 5)) {
+                    team = 3 - team;
+                }
+            } else if (ones > twos) {
+                team = 2;
+            }
+            global "team %var(id)" = team;
+            if (team == 1) {
+                ones += 1;
+            } else {
+                twos += 1;
+            }
+        }
+    }
+}
+declare global "team %var(lead)": num;
+
+process runMatch(id: num, ids: list[str]) {
+    global "score1" = 0;
+    global "score2" = 0;
+    global "losses1" = 0;
+    global "losses2" = 0;
+    global "played" = 0;
+    global "attackers" = num.random(1, 2);
+    global "round" += 1;
+    global "holder" = "";
+    global "won" = 0;
+    makeTeams(ids);
+    setPhase("select", 500);
+    for (line p of ids) {
+        select playersByName(p as str);
+        start enterMatch(targetMode="For each in selection");
+        select reset;
+    }
+    // choose characters: ends early once everybody has locked in
+    line open = 1;
+    while (open == 1 && global "match" == id) {
+        wait(10);
+        open = 0;
+        if (now() < global "phaseEnd") {
+            for (line p of fighters()) {
+                line who: str = p as str;
+                if (global "locked %var(who)" == 0) {
+                    open = 1;
+                }
+            }
+        }
+    }
+    while (global "match" == id) {
+        playRound(id);
+        if (global "match" != id) {
+            break;
+        }
+        line a = global "score1";
+        line b = global "score2";
+        line top = num.max(a, b);
+        if (top >= winsNeeded() && num.abs(a - b) >= 2) {
+            finish(a, b);
+            break;
+        }
+        if (global "played" == 12 || global "played" >= 24) {
+            swapSides();
+        }
+    }
+}
+declare global "locked %var(who)": num;
+
+/** Runs as somebody who has just been put in a match. */
+process enterMatch() {
+    global "place %uuid" = "match";
+    global "locked %uuid" = 0;
+    global "kills %uuid" = 0;
+    global "deaths %uuid" = 0;
+    global "alive %uuid" = 0;
+    global "ult %uuid" = 0;
+    freshPurse();
+    uiOpen("select");
+}
+
+/** What a half starts with. */
+function freshPurse() {
+    global "credits %uuid" = 800;
+    if (global "played" >= 24) {
+        global "credits %uuid" = 5000;
+    }
+    global "gun1 %uuid" = 0;
+    global "gun2 %uuid" = 1;
+    global "armour %uuid" = 0;
+    global "charge4 %uuid" = 0;
+    global "charge5 %uuid" = 0;
+}
+
+function swapSides() {
+    global "attackers" = 3 - global "attackers";
+    global "losses1" = 0;
+    global "losses2" = 0;
+    for (line p of fighters()) {
+        select playersByName(p as str);
+        start newHalf(targetMode="For each in selection");
+        select reset;
+    }
+    headline("<white>Swapping sides", "<gray>Money and weapons start over", 50);
+    wait(50);
+}
+
+process newHalf() {
+    freshPurse();
+    global "alive %uuid" = 0;
+}
+
+/** One round, start to finish. */
+function playRound(id: num) {
+    global "round" += 1;
+    line rnd = global "round";
+    global "won" = 0;
+    global "holder" = "";
+    hideCharge();
+    raiseBarriers();
+    setPhase("buy", buyTicks());
+    line a = 0;
+    line d = 0;
+    for (line p of fighters()) {
+        line who: str = p as str;
+        line spot = 1;
+        if (global "team %var(who)" == global "attackers") {
+            a += 1;
+            spot = a;
+        } else {
+            d += 1;
+            spot = d;
+        }
+        select playersByName(who);
+        start startRound(spot, targetMode="For each in selection");
+        select reset;
+    }
+    wait(6);
+    countLiving();
+    line side = living(global "attackers");
+    if (side.len() > 0) {
+        line who: str = side[num.random(1, side.len())] as str;
+        global "holder" = who;
+        select playersByName(who);
+        selected.setItemInSlot(item("paper").setModel("hs:charge").setName(mini("<!i><#C8A8FF>The charge")), 8);
+        selected.sendMessage(mini("<#C8A8FF>You have the charge. <gray>Slot 8, then hold right click on a site"));
+        select reset;
+    }
+    while (global "match" == id && now() < global "phaseEnd") {
+        line left = global "phaseEnd" - now();
+        if (left <= 60 && left % 20 < 4) {
+            chime(snd("Hat", 1.2, 1));
+        }
+        wait(4);
+    }
+    if (global "match" != id) {
+        return;
+    }
+    dropBarriers();
+    setPhase("live", 2000);
+    chime(snd("Pling", 1.8, 1.4));
+    for (line p of fighters()) {
+        select playersByName(p as str);
+        start roundGoes(targetMode="For each in selection");
+        select reset;
+    }
+    while (global "match" == id && global "won" == 0) {
+        judge();
+        wait(4);
+    }
+    if (global "match" != id) {
+        return;
+    }
+    settle(rnd);
+    wait(140);
+}
+
+/** Has somebody won? Sets "won". A side with nobody in the match can't be wiped
+    out, so one player can try a round alone. */
+function judge() {
+    line att = global "attackers";
+    line def = 3 - att;
+    line here1 = 0;
+    line here2 = 0;
+    for (line p of fighters()) {
+        line id: str = p as str;
+        if (global "team %var(id)" == att) {
+            here1 += 1;
+        } else {
+            here2 += 1;
+        }
+    }
+    if (here2 > 0 && living(def).len() == 0) {
+        global "won" = att;
+        return;
+    }
+    line late = 0;
+    if (now() >= global "phaseEnd") {
+        late = 1;
+    }
+    if (global "phase" == "planted") {
+        if (late == 1) {
+            global "phase" = "over";
+            global "won" = att;
+            blowUp();
+        }
+        return;
+    }
+    if ((here1 > 0 && living(att).len() == 0) || late == 1) {
+        global "won" = def;
+    }
+}
+
+/** Pay everybody, score it, show it. */
+function settle(rnd: num) {
+    line won = global "won";
+    line late = 0;
+    if (now() >= global "phaseEnd" && won != global "attackers") {
+        late = 1;           // the attackers ran out of time: living through it pays less
+    }
+    global "phase" = "over";
+    global "phaseEnd" = now() + 140;
+    global "played" += 1;
+    line streak = 0;
+    if (won == 1) {
+        global "score1" += 1;
+        global "losses1" = 0;
+        global "losses2" += 1;
+        streak = global "losses2";
+    } else {
+        global "score2" += 1;
+        global "losses2" = 0;
+        global "losses1" += 1;
+        streak = global "losses1";
+    }
+    line lose = 1400 + 500 * num.min(3, streak);
+    for (line p of fighters()) {
+        line id: str = p as str;
+        line pay = 3000;
+        line big: str = "<#FFD45C>Round won";
+        line tune: snd = snd("Challenge Complete", 1.3, 0.7);
+        if (global "team %var(id)" != won) {
+            pay = lose;
+            if (late == 1 && global "alive %var(id)" == 1) {
+                pay = 1000;
+            }
+            big = "<#FF6B4A>Round lost";
+            tune = snd("Bass", 0.6, 1.5);
+        }
+        global "credits %var(id)" = num.min(9000, global "credits %var(id)" + pay);
+        select playersByName(id);
+        selected.sendTitle(mini(big), mini("<gray>" + global "score1" + " <dark_gray>- <gray>" + global "score2" + "   <#5CE6C6>+" + pay), 60, 3, 10);
+        selected.playSound(tune);
+        select reset;
+    }
+}
+
+function finish(a: num, b: num) {
+    line best = 1;
+    if (b > a) {
+        best = 2;
+    }
+    for (line p of fighters()) {
+        line id: str = p as str;
+        line big: str = "<#FFD45C><b>VICTORY";
+        if (global "team %var(id)" != best) {
+            big = "<#FF6B4A><b>DEFEAT";
+        }
+        select playersByName(id);
+        selected.sendTitle(mini(big), mini("<gray>" + a + " <dark_gray>- <gray>" + b + "   <white>" + global "kills %var(id)" + " kills, " + global "deaths %var(id)" + " deaths"), 140, 5, 15);
+        select reset;
+    }
+    chime(snd("Challenge Complete", 1, 1));
+    wait(160);
+    closeMatch();
+}
+
+/** End the match, however far it got, and send everybody to the menu. */
+function closeMatch() {
+    global "match" += 1;
+    global "round" += 1;
+    global "holder" = "";
+    line all = fighters();
+    setPhase("idle", 0);
+    hideCharge();
+    dropBarriers();
+    for (line p of all) {
+        select playersByName(p as str);
+        start toMenu(targetMode="For each in selection");
+        select reset;
+    }
+}
+
+/** Runs as each player: into position for a new round. */
+process startRound(n: num) {
+    lastPick();
+    uiClose();
+    line survived = global "alive %uuid";
+    if (survived != 1) {
+        global "gun1 %uuid" = 0;
+        global "gun2 %uuid" = num.max(1, global "gun2 %uuid");
+    }
+    global "bought %uuid" = [];
+    readyBody();
+    line spots = defendSpawns();
+    line job: str = "<#4FD8C4>DEFEND";
+    line tip: str = "<gray>Hold both sites, or defuse: crouch by the charge";
+    if (global "team %uuid" == global "attackers") {
+        spots = attackSpawns();
+        job = "<#FF9A5C>ATTACK";
+        tip = "<gray>Plant the charge on A or B";
+    }
+    default.teleport(spots[(n - 1) % spots.len() + 1] as loc);
+    global "at %uuid" = default.location;
+    wearRig();
+    if (global "gun1 %uuid" > 0) {
+        equip(1);
+    } else {
+        equip(2);
+    }
+    default.sendTitle(mini(job), mini(tip), 50, 4, 10);
+    wait(30);
+    if (global "phase" == "buy" && global "place %uuid" == "match") {
+        uiOpen("shop");
+    }
+}
+
+/** Alive, whole and armed. */
+function readyBody() {
+    global "alive %uuid" = 1;
+    global "hp %uuid" = 100;
+    global "work %uuid" = 0;
+    global "ads %uuid" = 0;
+    global "slowed %uuid" = 0;
+    global "stunned %uuid" = 0;
+    global "ultEnds %uuid" = 0;
+    global "knives %uuid" = 0;
+    global "back6 %uuid" = 0;
+    global "streak %uuid" = 0;
+    global "air %uuid" = 0;
+    global "charge6 %uuid" = 1;
+    zoomTo(1);
+    default.setToAdventureMode();
+    default.clearPotionEffects();
+    default.heal();
+    default.setFoodLevel(6);            // too low to sprint: nobody runs
+    fillGuns();
+    giveKit();
+}
+
+/** Runs as each player when the barriers fall. */
+process roundGoes() {
+    if (uiScreen() == "shop") {
+        uiClose();
+    }
+    default.setItemInSlot(item("air"), 9);
+    fillGuns();
+    if (global "slot %uuid" == 9) {
+        equip(2);
+    }
+}
+
+process toMenu() {
+    dropRig(default.uuid);
+    zoomTo(1);
+    global "place %uuid" = "menu";
+    global "alive %uuid" = 0;
+    global "team %uuid" = 0;
+    default.clearInventory();
+    default.clearPotionEffects();
+    default.sendTitle(mini(""), mini(""), 1, 0, 0);
+    default.removeBossBar();
+    default.setToAdventureMode();
+    uiOpen("main");
+}
+
+/** The plot's own loop: starts matches from the queue. */
+process plotLoop() {
+    while (game.playerCount > 0) {
+        line ready = queued();
+        if (global "phase" != "idle" || ready.len() < 2) {
+            global "queueAt" = 0;
+        } else if (ready.len() >= 10) {
+            global "queueAt" = num.min(now() + 60, num.max(global "queueAt", now()));
+            if (global "queueAt" <= now() + 3) {
+                launch(ready);
+            }
+        } else if (global "queueAt" == 0) {
+            global "queueAt" = now() + 400;
+        } else if (now() >= global "queueAt") {
+            launch(ready);
+        }
+        // a match everybody left
+        if (global "phase" != "idle" && fighters().len() == 0) {
+            closeMatch();
+        }
+        wait(10);
+    }
+}
+
+/** Start a match with the first ten of `ids`. */
+function launch(ids: list[str]) {
+    line ten: list[str] = [];
+    for (line p of ids) {
+        if (ten.len() < 10) {
+            ten.append(p as str);
+        }
+    }
+    for (line p of ten) {
+        global "queue".remove(global "queue".find(p as str));
+    }
+    global "queueAt" = 0;
+    global "match" += 1;
+    global "phase" = "select";
+    start runMatch(global "match", ten);
+}
+
+/** Queued players who are still here and in the menu. */
+function queued(): list[str] {
+    line out: list[str] = [];
+    for (line p of global "queue") {
+        line id: str = p as str;
+        if (game.plotPlayerUUIDs.find(id) > 0) {
+            if (global "place %var(id)" == "menu") {
+                out.append(id);
+            }
+        }
+    }
+    return out;
+}

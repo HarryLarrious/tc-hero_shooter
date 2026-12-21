@@ -1,0 +1,503 @@
+// The screens. The canvas runs from about -320 to 320 across and -180 to 180
+// down; keep inside 300 x 165 for narrow windows.
+
+function drawScreen(id: str) {
+    if (id == "shop") {
+        drawShop();
+        return;
+    }
+    uiQuad(0, 0, 0, 1500, 420, 0);
+    if (id == "select") {
+        drawSelect();
+    } else if (id == "play") {
+        drawPlay();
+    } else if (id == "party") {
+        drawParty();
+    } else if (id == "heroes") {
+        drawHeroes();
+    } else if (id == "how") {
+        drawHow();
+    } else {
+        drawMain();
+    }
+}
+
+/** What pressing something does: "what" or "what:which". */
+function uiAct(action: str) {
+    line a: list = action.split(":");
+    line what: str = a[1] as str;
+    line which: str = "";
+    if (a.len() > 1) {
+        which = a[2] as str;
+    }
+    if (what == "open") {
+        uiOpen(which);
+    } else if (what == "queue") {
+        toggleQueue();
+    } else if (what == "range") {
+        enterRange();
+    } else if (what == "invite") {
+        invitePlayer(which);
+        uiDraw();
+    } else if (what == "accept") {
+        acceptInvite();
+        uiDraw();
+    } else if (what == "decline") {
+        global "invite %uuid" = "";
+        uiDraw();
+    } else if (what == "leave") {
+        leaveParty(default.uuid);
+        uiDraw();
+    } else if (what == "hero") {
+        global "uiArg %uuid" = num.parse(which);
+        uiDraw();
+    } else if (what == "lock") {
+        lockHero(num.parse(which));
+    } else if (what == "buy") {
+        buy(num.parse(which));
+        uiDraw();
+    } else if (what == "close") {
+        uiClose();
+    }
+}
+
+function heading(title: str, back: num) {
+    uiLeft("<b>" + title + "</b>", -290, -142, 2.4, 0);
+    uiQuad(9, -190, -124, 200, 2, 0.05);
+    if (back == 1) {
+        uiButton("Back", 262, -142, 64, 22, "open:main");
+    }
+}
+
+/** The line at the bottom about the queue. */
+function queueLine(): str {
+    if (global "queue".find(default.uuid) == 0) {
+        if (global "phase" != "idle") {
+            return "A match is being played. Queue for the next one.";
+        }
+        return "";
+    }
+    line n = queued().len();
+    if (global "phase" != "idle") {
+        return "In the queue (" + n + "). The match on now has to finish first.";
+    }
+    if (global "queueAt" > 0) {
+        return "In the queue: " + n + " of 10. Starting in a few seconds.";
+    }
+    return "In the queue: " + n + " of 10. Two players are enough to start.";
+}
+
+function drawMain() {
+    uiLeft("<b>ZEPHYR</b>", -290, -104, 6, 0);
+    uiLeft("FIVE AGAINST FIVE ABOVE THE CLOUDS", -288, -66, 1, 3);
+    line play: str = "PLAY";
+    if (global "queue".find(default.uuid) > 0) {
+        play = "IN QUEUE";
+    }
+    uiHit(7, -200, -22, 180, 40, "open:play");
+    uiText("<b>" + play + "</b>", -200, -22, 2, 0);
+    uiButton("CHARACTERS", -200, 24, 180, 26, "open:heroes");
+    uiButton("PARTY", -200, 56, 180, 26, "open:party");
+    uiButton("PRACTICE RANGE", -200, 88, 180, 26, "range");
+    uiButton("HOW TO PLAY", -200, 120, 180, 26, "open:how");
+    line hero = global "hero %uuid";
+    uiPortrait(hero, 60, 24, 250);
+    // the party, on the right
+    uiQuad(3, 226, -10, 150, 200, 0.03);
+    uiLeft("PARTY", 164, -94, 1, 3);
+    line y = -74;
+    for (line p of partyOf(default.uuid)) {
+        uiLeft(nameOf(p as str), 164, y, 1, 0);
+        y += 16;
+    }
+    line from = openInvite();
+    if (from != "") {
+        uiLeft(nameOf(from), 164, 26, 1, 4);
+        uiLeft("invites you", 164, 38, 1, 1);
+        uiButton("Join", 193, 60, 58, 20, "accept");
+        uiButton("No", 257, 60, 58, 20, "decline");
+    } else {
+        uiButton("INVITE", 226, 66, 124, 22, "open:party");
+    }
+    uiLeft(queueLine(), -288, 154, 1, 5);
+}
+
+function drawPlay() {
+    heading("CHOOSE A MODE", 1);
+    line inside = global "queue".find(default.uuid);
+    line style = 4;
+    if (inside > 0) {
+        style = 6;
+    }
+    uiHit(style, -190, 10, 190, 230, "queue");
+    uiText("<b>DEFUSAL</b>", -190, -78, 2, 0);
+    uiText("5 V 5", -190, -58, 1, 3);
+    uiText("One side carries a charge to\none of two sites. The other\nkeeps it out, or defuses it.\n \nFirst to 13 rounds, sides\nswap after 12.", -190, 0, 1, 1);
+    if (inside > 0) {
+        uiText("<b>LEAVE QUEUE</b>", -190, 92, 1.3, 4);
+    } else {
+        uiText("<b>QUEUE UP</b>", -190, 92, 1.3, 3);
+    }
+    uiHit(4, 10, 10, 190, 230, "range");
+    uiText("<b>RANGE</b>", 10, -78, 2, 0);
+    uiText("ALONE", 10, -58, 1, 3);
+    uiText("Every weapon and ability,\nfree. Four targets, one of\nthem moving. Learn a spray\nor a throw.", 10, -6, 1, 1);
+    uiText("<b>GO</b>", 10, 92, 1.3, 3);
+    uiHit(8, 210, 10, 190, 230, "");
+    uiText("<b>MORE</b>", 210, -78, 2, 6);
+    uiText("LATER", 210, -58, 1, 6);
+    uiText("New modes go here.", 210, -6, 1, 6);
+    uiLeft(queueLine(), -288, 152, 1, 5);
+}
+
+function drawParty() {
+    heading("PARTY", 1);
+    line mine = partyOf(default.uuid);
+    uiQuad(3, -170, 20, 230, 250, 0.03);
+    uiLeft("YOUR PARTY  " + mine.len() + " / 5", -272, -86, 1, 3);
+    line y = -62;
+    for (line p of mine) {
+        line tag: str = nameOf(p as str);
+        if ((mine[1] as str) == (p as str) && mine.len() > 1) {
+            tag = tag + "  (leader)";
+        }
+        uiLeft(tag, -272, y, 1.2, 0);
+        y += 20;
+    }
+    if (mine.len() > 1) {
+        uiButton("LEAVE PARTY", -170, 120, 190, 24, "leave");
+    }
+    line from = openInvite();
+    if (from != "") {
+        uiLeft(nameOf(from) + " invites you", -272, 60, 1, 4);
+        uiButton("JOIN", -221, 84, 90, 22, "accept");
+        uiButton("DECLINE", -119, 84, 90, 22, "decline");
+    }
+    uiQuad(3, 120, 20, 320, 250, 0.03);
+    uiLeft("ON THIS PLOT", -28, -86, 1, 3);
+    line n = 0;
+    for (line p of game.plotPlayerUUIDs) {
+        line id: str = p as str;
+        if (mine.find(id) == 0 && n < 14) {
+            line x = 44 + (n % 2) * 152;
+            uiButton(nameOf(id), x, -62 + num.floor(n / 2) * 27, 144, 22, "invite:" + id);
+            n += 1;
+        }
+    }
+    if (n == 0) {
+        uiLeft("Nobody else is here yet.", -28, -62, 1, 1);
+    } else {
+        uiLeft("Press a name to invite them.", -28, 130, 1, 1);
+    }
+}
+
+/** A row of the five, cut to size; `taken` are the ones nobody can pick. */
+function heroRow(y: num, action: str, chosen: num, taken: list[num]) {
+    repeat (line h to 5) {
+        line x = -240 + (h - 1) * 74;
+        line style = 4;
+        line act: str = action + ":" + h;
+        if (h == chosen) {
+            style = 6;
+        } else if (taken.find(h) > 0) {
+            style = 8;
+            act = "";
+        }
+        uiHit(style, x, y, 68, 96, act);
+        uiPortrait(h, x, y - 4, 82);
+        uiText(heroNames()[h] as str, x, y + 40, 1, 0);
+    }
+}
+
+function heroSheet(h: num, x: num) {
+    uiLeft("<b>" + (heroNames()[h] as str) + "</b>", x, -78, 2.6, 0);
+    uiLeft((heroRoles()[h] as str).setCase(case="UPPERCASE"), x, -58, 1, 3);
+    uiLeft(heroLines()[h] as str, x, -44, 1, 1);
+    repeat (line n to 4) {
+        line k = abilityOf(h, n);
+        line y = -26 + (n - 1) * 22;
+        line price: str = "free";
+        if (n <= 2) {
+            price = "" + (abilityCosts()[k] as num);
+        } else if (n == 4) {
+            price = "" + ultCost(h) + " points";
+        }
+        uiLeft("<b>" + (n + 3) + "  " + (abilityNames()[k] as str) + "</b>  " + price, x, y, 1, 4);
+        uiLeft(abilityTexts()[k] as str, x + 12, y + 10, 0.85, 0);
+    }
+}
+
+function drawHeroes() {
+    heading("CHARACTERS", 1);
+    if (global "uiArg %uuid" == 0) {
+        global "uiArg %uuid" = global "hero %uuid";
+    }
+    line h = global "uiArg %uuid";
+    global "hero %uuid" = h;
+    uiQuad(3, 0, -4, 590, 190, 0.03);
+    uiPortrait(h, -210, -4, 180);
+    heroSheet(h, -120);
+    line none: list[num] = [];
+    heroRow(120, "hero", h, none);
+}
+
+/** Choosing before a match: one of each a team. */
+function drawSelect() {
+    line side: str = "DEFENDING FIRST";
+    if (global "team %uuid" == global "attackers") {
+        side = "ATTACKING FIRST";
+    }
+    uiLeft("<b>CHOOSE YOUR CHARACTER</b>", -290, -142, 2.2, 0);
+    uiLeft(side, -288, -122, 1, 3);
+    line h = global "uiArg %uuid";
+    if (h == 0) {
+        h = global "hero %uuid";
+        global "uiArg %uuid" = h;
+    }
+    line taken: list[num] = [];
+    line y = -96;
+    uiQuad(3, 236, -20, 120, 180, 0.03);
+    uiLeft("TEAM", 184, -96, 1, 3);
+    for (line p of fighters()) {
+        line id: str = p as str;
+        if (global "team %var(id)" == global "team %uuid") {
+            y += 22;
+            line pick: str = "choosing";
+            if (global "locked %var(id)" == 1) {
+                pick = heroNames()[global "hero %var(id)"] as str;
+                if (id != default.uuid) {
+                    taken.append(global "hero %var(id)");
+                }
+            }
+            uiLeft(nameOf(id), 184, y, 1, 0);
+            uiLeft(pick, 184, y + 9, 0.85, 1);
+        }
+    }
+    uiPortrait(h, -240, -14, 170);
+    heroSheet(h, -170);
+    if (global "locked %uuid" == 1) {
+        heroRow(120, "", h, [1, 2, 3, 4, 5]);
+        uiText("<b>LOCKED IN</b>", 210, 120, 1.6, 4);
+    } else {
+        heroRow(120, "hero", h, taken);
+        if (taken.find(h) > 0) {
+            uiButton("TAKEN", 210, 120, 140, 34, "");
+        } else {
+            uiHit(7, 210, 120, 140, 34, "lock:" + h);
+            uiText("<b>LOCK IN</b>", 210, 120, 1.6, 0);
+        }
+    }
+}
+
+function lockHero(h: num) {
+    for (line p of fighters()) {
+        line id: str = p as str;
+        if (id != default.uuid && global "team %var(id)" == global "team %uuid" && global "locked %var(id)" == 1 && global "hero %var(id)" == h) {
+            uiDraw();
+            return;
+        }
+    }
+    global "hero %uuid" = h;
+    global "locked %uuid" = 1;
+    default.playSound(snd("Beacon Activate", 1.6, 1));
+    refreshMenus(fighters());
+}
+
+/** Anybody who never chose gets one that's free. */
+function lastPick() {
+    if (global "locked %uuid" == 1) {
+        return;
+    }
+    line taken: list[num] = [];
+    for (line p of fighters()) {
+        line id: str = p as str;
+        if (global "team %var(id)" == global "team %uuid" && global "locked %var(id)" == 1) {
+            taken.append(global "hero %var(id)");
+        }
+    }
+    line h = global "hero %uuid";
+    line tries = 0;
+    while (taken.find(h) > 0 && tries < 5) {
+        h = h % 5 + 1;
+        tries += 1;
+    }
+    global "hero %uuid" = h;
+    global "locked %uuid" = 1;
+}
+
+function drawHow() {
+    heading("HOW TO PLAY", 1);
+    uiQuad(3, 0, 20, 590, 270, 0.03);
+    line left: list[str] = ["<b>Hold right click</b>  fire", "<b>Left click</b>  aim down sights, or slash", "<b>F</b>  reload", "<b>1 2 3</b>  primary, sidearm, knife", "<b>4 5 6</b>  abilities, then click to use", "<b>7</b>  ultimate, when it's charged", "<b>8</b>  the charge: hold right click on a site", "<b>9</b>  the shop, before each round", "<b>Sneak</b>  crouch; by the charge, defuse"];
+    line right: list[str] = ["Stand still before you shoot. Moving or", "jumping throws your bullets wide.", " ", "Sprays climb, then swing sideways:", "pull down, or fire in short bursts.", " ", "The knife is the fastest way to walk.", "Nobody can sprint.", " ", "Two kills bring a duelist's 6 back.", "Kills, deaths and plants charge 7."];
+    line y = -88;
+    for (line s of left) {
+        uiLeft(s as str, -276, y, 1.05, 0);
+        y += 23;
+    }
+    y = -88;
+    for (line s of right) {
+        uiLeft(s as str, 20, y, 1.05, 1);
+        y += 18;
+    }
+}
+
+// ---- the shop. Things for sale: 1-20 guns, 21 and 22 armour, 23 and 24 abilities
+
+function priceOf(n: num): num {
+    if (n <= 20) {
+        return gunCosts()[n] as num;
+    }
+    if (n == 21) {
+        return 400;
+    }
+    if (n == 22) {
+        return 1000;
+    }
+    return abilityCosts()[abilityOf(global "hero %uuid", n - 22)] as num;
+}
+
+function owns(n: num): num {
+    if (n == global "gun1 %uuid" || n == global "gun2 %uuid") {
+        return 1;
+    }
+    if ((n == 21 && global "armour %uuid" >= 25) || (n == 22 && global "armour %uuid" >= 50)) {
+        return 1;
+    }
+    if (n >= 23) {
+        if (usesLeft(n - 22) >= (abilityUses()[abilityOf(global "hero %uuid", n - 22)] as num)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+function drawShop() {
+    line purse = global "credits %uuid";
+    line free = 0;
+    if (global "place %uuid" == "range") {
+        free = 1;
+    }
+    uiQuad(3, 0, 0, 612, 340, 0.02);
+    uiLeft("<b>SHOP</b>", -292, -150, 2, 0);
+    if (free == 1) {
+        uiLeft("Everything is free here", -220, -150, 1.2, 5);
+    } else {
+        uiLeft("" + purse + " credits", -220, -150, 1.4, 5);
+    }
+    uiButton("DONE", 262, -150, 64, 24, "close");
+    line cols: list[str] = ["SIDEARMS", "SMGS, SHOTGUNS", "RIFLES", "SNIPERS, HEAVY"];
+    line rows: list = [[1, 2, 3, 4, 5, 6], [7, 8, 9, 10], [11, 12, 13, 14, 15], [16, 17, 18, 19, 20]];
+    repeat (line c to 4) {
+        line x = -236 + (c - 1) * 128;
+        uiLeft(cols[c] as str, x - 58, -126, 1, 3);
+        line y = -104;
+        for (line g of rows[c] as list) {
+            shopCard(g as num, gunNames()[g as num] as str, x, y, 120, purse, free);
+            y += 31;
+        }
+        wait(1);
+    }
+    uiLeft("ARMOUR", 218, -126, 1, 3);
+    shopCard(21, "Light, 25", 257, -104, 84, purse, free);
+    shopCard(22, "Heavy, 50", 257, -73, 84, purse, free);
+    uiLeft("ABILITIES", 218, -46, 1, 3);
+    line hero = global "hero %uuid";
+    shopCard(23, abilityNames()[abilityOf(hero, 1)] as str, 257, -24, 84, purse, free);
+    shopCard(24, abilityNames()[abilityOf(hero, 2)] as str, 257, 7, 84, purse, free);
+    uiLeft("Press something you bought this round to give it back.", -292, 108, 1, 1);
+    line have: str = "You carry: " + (gunNames()[global "gun2 %uuid"] as str);
+    if (global "gun1 %uuid" > 0) {
+        have = have + ", " + (gunNames()[global "gun1 %uuid"] as str);
+    }
+    uiLeft(have, -292, 126, 1.2, 0);
+}
+
+function shopCard(n: num, name: str, x: num, y: num, w: num, purse: num, free: num) {
+    line cost = priceOf(n);
+    line style = 4;
+    line colour = 0;
+    line act: str = "buy:" + n;
+    if (owns(n) == 1) {
+        style = 6;
+    } else if (cost > purse && free == 0) {
+        style = 8;
+        colour = 6;
+        act = "";
+    }
+    uiHit(style, x, y, w, 28, act);
+    uiLeft(name, x - w / 2 + 7, y - 5, 1, colour);
+    uiLeft("" + cost, x - w / 2 + 7, y + 6, 0.85, 1);
+}
+
+/** Buy thing n, or give it back if it was bought this round. */
+function buy(n: num) {
+    line free = 0;
+    if (global "place %uuid" == "range") {
+        free = 1;
+    } else if (global "phase" != "buy") {
+        uiClose();
+        return;
+    }
+    line bought = global "bought %uuid";
+    if (owns(n) == 1) {
+        line i = bought.find("" + n);
+        if (i == 0) {
+            return;
+        }
+        global "bought %uuid".remove(i);
+        global "credits %uuid" += priceOf(n);
+        if (n == global "gun1 %uuid") {
+            global "gun1 %uuid" = 0;
+        } else if (n == global "gun2 %uuid") {
+            global "gun2 %uuid" = 1;
+        } else if (n == 21 || n == 22) {
+            global "armour %uuid" = 0;
+        } else {
+            addUse(n - 22, -1);
+        }
+    } else {
+        line cost = priceOf(n);
+        if (free == 0) {
+            if (cost > global "credits %uuid") {
+                return;
+            }
+            // what it replaces is refunded if it was bought this round
+            line old = 0;
+            if (n <= 6) {
+                old = global "gun2 %uuid";
+            } else if (n <= 20) {
+                old = global "gun1 %uuid";
+            }
+            if (old > 0) {
+                line i = bought.find("" + old);
+                if (i > 0) {
+                    global "bought %uuid".remove(i);
+                    global "credits %uuid" += priceOf(old);
+                }
+            }
+            global "credits %uuid" -= cost;
+            global "bought %uuid".append("" + n);
+        }
+        if (n <= 6) {
+            global "gun2 %uuid" = n;
+        } else if (n <= 20) {
+            global "gun1 %uuid" = n;
+        } else if (n == 21) {
+            global "armour %uuid" = 25;
+        } else if (n == 22) {
+            global "armour %uuid" = 50;
+        } else {
+            addUse(n - 22, 1);
+        }
+        default.playSound(snd("Armor Equip (Iron)", 1.2, 1));
+    }
+    fillGuns();
+    if (global "gun1 %uuid" > 0) {
+        global "slot %uuid" = 1;
+        global "last %uuid" = 1;
+    } else {
+        global "slot %uuid" = 2;
+        global "last %uuid" = 2;
+    }
+}

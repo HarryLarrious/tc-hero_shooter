@@ -1,0 +1,308 @@
+// Joining, leaving, clicks and commands, and the loop every player runs.
+//
+//   @menu      back to the menu            @accept    join the party inviting you
+//   @pack      send the resource pack again
+// For builders of the plot:
+//   @start     start a match now with everybody in the menu, even alone
+//   @stop      end the match      @range build   build the practice range
+
+playerevent join {
+    line me: str = default.uuid;
+    if (game.playerCount <= 1) {
+        // first one in: the plot starts clean
+        select allEntities;
+        selectedEntity.remove();
+        select reset;
+        global "names" = {};
+        global "queue" = [];
+        global "queueAt" = 0;
+        global "match" += 1;
+        global "round" += 1;
+        global "phase" = "idle";
+        global "attackers" = 1;
+        global "holder" = "";
+        global "chargeEnt" = "";
+        global "barriers" = [];
+        global "living1" = [];
+        global "living2" = [];
+        loadGuns();
+        loadClips();
+        placeDummies();
+        start plotLoop();
+        start moveDummies();
+    }
+    global "names"[me] = "%default";
+    global "place %uuid" = "menu";
+    global "party %uuid" = me;
+    global "invite %uuid" = "";
+    global "ui %uuid" = "";
+    global "team %uuid" = 0;
+    global "alive %uuid" = 0;
+    global "hero %uuid" = num.random(1, 5);
+    global "locked %uuid" = 0;
+    global "gun1 %uuid" = 0;
+    global "gun2 %uuid" = 1;
+    global "slot %uuid" = 2;
+    global "last %uuid" = 2;
+    global "hp %uuid" = 100;
+    global "armour %uuid" = 0;
+    global "low %uuid" = 0;
+    global "air %uuid" = 0;
+    global "work %uuid" = 0;
+    global "ads %uuid" = 0;
+    global "knives %uuid" = 0;
+    global "bought %uuid" = [];
+    global "rig %uuid" = [];
+    global "trigger %uuid" = 0;
+    global "at %uuid" = default.location;
+    default.setToAdventureMode();
+    default.disableBlockModification();
+    default.setInstantRespawn(instantRespawn="Enable");
+    default.clearInventory();
+    default.setNameTagVisible(visible="Disable");
+    sendPack();
+    start playerLoop();
+    start rigLoop();
+    refreshMenus(game.plotPlayerUUIDs as list[str]);
+}
+
+playerevent leave {
+    line me: str = default.uuid;
+    if (global "holder" == me && global "alive %uuid" == 1) {
+        dropCharge(global "at %uuid");
+    }
+    global "alive %uuid" = 0;
+    global "place %uuid" = "gone";
+    leaveParty(me);
+    dropRig(me);
+    if (uiScreen() != "") {
+        removeEntities(global "uiEnts %uuid");
+        removeEntities([global "uiCursor %uuid", global "uiSeat %uuid"]);
+        global "ui %uuid" = "";
+    }
+    global "names".remove(me);
+    countLiving();
+}
+
+/** Every tick, for as long as the player is here. */
+process playerLoop() {
+    line me: str = default.uuid;
+    line beat = 0;
+    line pace = 0;
+    while (game.plotPlayerUUIDs.find(me) > 0) {
+        line place: str = global "place %uuid";
+        if (global "alive %uuid" == 1 && uiScreen() == "") {
+            line here: loc = default.location;
+            line was: loc = global "at %uuid";
+            line x = here.x - was.x;
+            line z = here.z - was.z;
+            global "speed %uuid" = num.root(x * x + z * z);
+            global "at %uuid" = here;
+            line low = 0;
+            if (default.isSneaking()) {
+                low = 1;
+            }
+            global "low %uuid" = low;
+            if (default.isGrounded()) {
+                global "air %uuid" = 0;
+            } else {
+                global "air %uuid" += 1;
+            }
+            gunTick();
+            if (place == "match") {
+                chargeTick();
+                if (here.y < 70) {
+                    line p: str = global "phase";
+                    if (p == "live" || p == "planted") {
+                        kill(me, me, "the long way down", 0);
+                    } else {
+                        default.teleport(global "uiPlace %uuid");
+                    }
+                }
+            } else if (here.y < 70) {
+                default.teleport(rangeAt());
+            }
+            // slowed, or not any more
+            line slowed = 0;
+            if (now() < global "slowed %uuid") {
+                slowed = 1;
+            }
+            if (slowed != pace) {
+                pace = slowed;
+                setPace();
+            }
+            if (global "back6 %uuid" > 0 && now() >= global "back6 %uuid") {
+                global "back6 %uuid" = 0;
+                if (global "charge6 %uuid" == 0) {
+                    global "charge6 %uuid" = 1;
+                    default.playSound(snd("Beacon Activate", 1.8, 0.6));
+                }
+            }
+            if (place == "range" && beat % 40 == 0) {
+                global "charge4 %uuid" = 2;
+                global "charge5 %uuid" = 2;
+                global "charge6 %uuid" = 1;
+                global "ult %uuid" = 9;
+            }
+        }
+        if (beat % 4 == 0 && place != "menu" && global "phase" != "select") {
+            drawHud();
+        }
+        if (beat % 100 == 0) {
+            default.setFoodLevel(6);
+        }
+        beat += 1;
+        wait(1);
+    }
+}
+
+lscancel playerevent rightClick {
+    if (uiScreen() != "") {
+        uiClick();
+        return;
+    }
+    if (global "alive %uuid" != 1) {
+        return;
+    }
+    line s = global "slot %uuid";
+    if (s <= 2 || s == 8) {
+        global "trigger %uuid" = now() + 5;
+    } else if (s == 3) {
+        slash();
+    } else if (s >= 4 && s <= 7) {
+        if (now() >= global "nextShot %uuid") {
+            cast(s - 3);
+        }
+    }
+}
+
+lscancel playerevent leftClick {
+    if (uiScreen() != "") {
+        uiClick();
+        return;
+    }
+    if (global "alive %uuid" != 1) {
+        return;
+    }
+    line s = global "slot %uuid";
+    if (s == 3) {
+        slash();
+    } else if (s <= 2 && global "reload %uuid" == 0) {
+        aimDown(1 - global "ads %uuid");
+    } else if (s >= 4 && s <= 7) {
+        if (now() >= global "nextShot %uuid") {
+            cast(s - 3);
+        }
+    }
+}
+
+playerevent changeSlot {
+    line s = event.hotbarSlot;
+    if (uiScreen() != "") {
+        event.cancel();
+        return;
+    }
+    if (global "alive %uuid" != 1 || s == global "slot %uuid") {
+        return;
+    }
+    if (global "work %uuid" > 0) {
+        event.cancel();
+        return;
+    }
+    if (s == 9) {
+        event.cancel();
+        if (global "phase" == "buy" || global "place %uuid" == "range") {
+            default.setHotbarSlot(global "slot %uuid");
+            uiOpen("shop");
+        }
+        return;
+    }
+    if ((s == 1 && global "gun1 %uuid" == 0) || (s == 8 && global "holder" != default.uuid)) {
+        event.cancel();
+        return;
+    }
+    if (s >= 4 && s <= 7) {
+        if (usesLeft(s - 3) <= 0 && !(s == 7 && global "knives %uuid" > 0)) {
+            event.cancel();
+            default.playSound(snd("Villager No", 1.4, 0.4));
+            return;
+        }
+    }
+    equip(s);
+}
+
+lscancel playerevent swapHands {
+    if (uiScreen() == "" && global "alive %uuid" == 1) {
+        startReload();
+    }
+}
+
+lscancel playerevent dropItem {
+    default.sendActionBar(mini("<gray>Hands full"));
+}
+
+lscancel playerevent takeDamage { }
+lscancel playerevent clickInventorySlot { }
+
+playerevent dismount {
+    if (uiScreen() != "") {
+        event.cancel();
+    }
+}
+
+playerevent respawn {
+    wait(2);
+    if (global "place %uuid" == "menu") {
+        uiOpen("main");
+    }
+}
+
+playerevent command {
+    line builder = 0;
+    if (default.hasPlotPermission(permission="Developer or builder")) {
+        builder = 1;
+    }
+    if (event.commandEquals("menu")) {
+        if (global "place %uuid" == "range") {
+            global "alive %uuid" = 0;
+            start toMenu();
+        } else if (global "place %uuid" == "match") {
+            leaveMatch();
+        } else if (uiScreen() == "") {
+            uiOpen("main");
+        }
+    } else if (event.commandEquals("accept")) {
+        acceptInvite();
+    } else if (event.commandEquals("pack")) {
+        sendPack();
+    } else if (event.commandEquals("start") && builder == 1) {
+        if (global "phase" == "idle") {
+            line all: list[str] = [];
+            for (line p of game.plotPlayerUUIDs) {
+                line id: str = p as str;
+                if (global "place %var(id)" == "menu") {
+                    global "queue".append(id);
+                    all.append(id);
+                }
+            }
+            launch(all);
+        }
+    } else if (event.commandEquals("stop") && builder == 1) {
+        closeMatch();
+    } else if (event.commandEquals("range build") && builder == 1) {
+        buildRange();
+        default.sendMessage(mini("<gray>Range built"));
+    }
+}
+
+/** Walk out of a match: it counts as a death, and the round goes on without you. */
+function leaveMatch() {
+    line me: str = default.uuid;
+    if (global "holder" == me && global "alive %uuid" == 1) {
+        dropCharge(global "at %uuid");
+    }
+    global "alive %uuid" = 0;
+    global "place %uuid" = "menu";
+    countLiving();
+    start toMenu();
+}

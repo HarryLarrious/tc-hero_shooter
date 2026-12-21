@@ -1,0 +1,4 @@
+.terracotta/
+build/
+__pycache__/
+*.pyc

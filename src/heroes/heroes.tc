@@ -1,0 +1,101 @@
+// The five characters. Ability n of character h is entry (h - 1) * 4 + n of
+// each list: 1 and 2 are bought every round, 3 is the signature (free, comes
+// back), 4 the ultimate, paid for with points from kills, deaths, plants and
+// defuses.
+
+function heroIds(): list[str] {
+    return ["ember", "gale", "lumen", "nimbus", "rook"];
+}
+
+function heroNames(): list[str] {
+    return ["Ember", "Gale", "Lumen", "Nimbus", "Rook"];
+}
+
+function heroRoles(): list[str] {
+    return ["Duelist", "Duelist", "Initiator", "Controller", "Sentinel"];
+}
+
+function heroColours(): list[str] {
+    return ["#FF7A3C", "#7FE3F0", "#FFD45C", "#B6A2FF", "#A9C08A"];
+}
+
+function heroLines(): list[str] {
+    return ["Burns a way in and wins the fight she starts.", "In and out before you've turned round.", "Finds them first, so the team never walks in blind.", "Decides what anybody gets to see.", "Holds a site alone and keeps the team standing."];
+}
+
+function abilityNames(): list[str] {
+    return [
+        "Flare", "Cinder Flask", "Kindle", "Wildfire",
+        "Cloudlet", "Updraft", "Tailwind", "Kite Knives",
+        "Shockbolt", "Glare", "Beacon Dart", "First Light",
+        "Downpour", "Static Front", "Cloudbank", "Thunderhead",
+        "Bulkhead", "Tripline", "Patch Up", "Second Wind",
+    ];
+}
+
+function abilityTexts(): list[str] {
+    return [
+        "Thrown. Blinds enemies who see it burst.", "Thrown. Fire that burns for 5 seconds.", "Heals 50 over 3 seconds. Two kills bring it back.", "10 seconds: fire faster, reload in half the time, kills heal you fully.",
+        "Thrown. A small cloud for 4.5 seconds.", "Throws you high into the air.", "A dash the way you're moving. Two kills bring it back.", "Five throwing knives, true even in the air. A kill refills them.",
+        "Lands, then stuns: slow and shaky aim.", "Blinds enemies in front of you, through walls, up close.", "Sticks to a wall and marks enemies it can see, twice.", "Marks every enemy three times.",
+        "Thrown. A field that halves enemy speed.", "A wave through walls that blinds those it passes.", "Thick smoke where you aim, for 15 seconds.", "A storm over a site-sized circle. Staying in it kills.",
+        "A wall three high and seven wide, for 30 seconds.", "A hidden trap: marks and slows whoever trips it.", "Heals the ally you look at for 100, or yourself for 50.", "Brings a fallen ally back where they fell.",
+    ];
+}
+
+/** Price, uses you can carry, free uses a round, item in the hotbar. */
+function abilityCosts(): list[num] {
+    return [250, 200, 0, 0, 200, 150, 0, 0, 200, 250, 0, 0, 200, 250, 0, 0, 400, 200, 0, 0];
+}
+
+function abilityUses(): list[num] {
+    return [2, 1, 1, 1, 2, 2, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 2, 1, 1];
+}
+
+function abilityIcons(): list[str] {
+    return [
+        "glowstone_dust", "fire_charge", "blaze_powder", "blaze_rod", "wind_charge", "feather", "breeze_rod", "prismarine_shard", "lightning_rod", "spyglass", "end_rod", "nether_star",
+        "snowball", "phantom_membrane", "gray_dye", "trident", "copper_ingot", "string", "golden_apple", "totem_of_undying",
+    ];
+}
+
+/** Points an ultimate costs. */
+function ultCost(hero: num): num {
+    return ([7, 8, 8, 7, 8])[num.max(1, hero)] as num;
+}
+
+function abilityOf(hero: num, n: num): num {
+    return (hero - 1) * 4 + n;
+}
+
+function usesLeft(n: num): num {
+    if (n == 1) {
+        return global "charge4 %uuid";
+    }
+    if (n == 2) {
+        return global "charge5 %uuid";
+    }
+    if (n == 3) {
+        return global "charge6 %uuid";
+    }
+    if (global "ult %uuid" >= ultCost(global "hero %uuid")) {
+        return 1;
+    }
+    return 0;
+}
+
+function addUse(n: num, by: num) {
+    if (n == 1) {
+        global "charge4 %uuid" += by;
+    } else if (n == 2) {
+        global "charge5 %uuid" += by;
+    } else if (n == 3) {
+        global "charge6 %uuid" += by;
+    }
+}
+
+function abilityItem(hero: num, n: num): item {
+    line k = abilityOf(hero, n);
+    line it: item = item(abilityIcons()[k] as str).setName(mini("<!i><" + (heroColours()[hero] as str) + ">" + (abilityNames()[k] as str)));
+    return it.setLore(mini("<!i><gray>" + (abilityTexts()[k] as str)));
+}

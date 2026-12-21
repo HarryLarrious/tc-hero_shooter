@@ -1,0 +1,319 @@
+// The characters you see: tc-dungeon_quest's player rig, wearing this game's
+// skins. Six item displays (head, torso, arms, legs) hold player heads that the
+// pack draws in the character's skin, and a seventh holds the gun. They ride
+// the player, whose own body is invisible. Part k is pushed 1024 * k blocks
+// down so the pack's shader can tell which part it is and lift it back up.
+//
+// New here: a whole pose is one display matrix a part, worked out beforehand
+// (tools/gen_clips.py), so a frame costs one action a part. Movement clips
+// drive the torso and legs; the head, arms and gun come from an aim table by
+// look pitch. The rig always faces where the player looks, and the legs step
+// forwards, backwards or sideways under it. Your own rig is hidden from you.
+
+declare global "rig %uuid": list[str];
+declare global "rig %var(id)": list[str];
+declare global "rigGun %uuid": str;
+declare global "clip %var(name)": list;     // frames; a frame is a list of [part, matrix]
+declare global "clipStep %var(name)": num;
+declare global "clipLoop %var(name)": num;
+declare global "aim %var(kind)": list;
+declare global "clipsReady": num;
+
+/** "part,12 numbers;..." -> [[part, 16-number matrix], ...] */
+function readFrame(s: str): list {
+    line out: list = [];
+    for (line p of s.split(";")) {
+        line m: list[num] = [];
+        line k = 0;
+        repeat (line i to 13) {
+            line n = num.parse((p as str).split(",")[i] as str);
+            if (i == 1) {
+                k = n;
+            } else {
+                m.append(n);
+            }
+        }
+        m.append(0);
+        m.append(0);
+        m.append(0);
+        m.append(1);
+        out.append([k, m]);
+    }
+    return out;
+}
+
+/** Read every clip once, so nothing is parsed while the game runs. */
+function loadClips() {
+    for (line n of clipNames()) {
+        line name: str = n as str;
+        line rows = clipText(name);
+        line head: list = (rows[1] as str).split(",");
+        global "clipStep %var(name)" = num.parse(head[1] as str);
+        global "clipLoop %var(name)" = num.parse(head[2] as str);
+        line frames: list = [];
+        repeat (line i to rows.len() - 1) {
+            frames.append(readFrame(rows[i + 1] as str));
+        }
+        global "clip %var(name)" = frames;
+        wait(1);
+    }
+    for (line n of ["rifle", "pistol", "knife"]) {
+        line kind: str = n as str;
+        line frames: list = [];
+        for (line r of aimText(kind)) {
+            frames.append(readFrame(r as str));
+        }
+        global "aim %var(kind)" = frames;
+        wait(1);
+    }
+    global "clipsReady" = 1;
+}
+
+/** Set the parts of one frame, gliding over `ticks`, moved by `shift`. */
+function applyFrame(rig: list[str], frame: list, ticks: num, shift: vec) {
+    for (line f of frame) {
+        line part: list = f as list;
+        line m: list = part[2] as list;
+        if (shift.y != 0) {
+            m[4] = (m[4] as num) + shift.x;
+            m[8] = (m[8] as num) + shift.y;
+            m[12] = (m[12] as num) + shift.z;
+        }
+        select entitiesByUUID(rig[(part[1] as num) + 1]);
+        selectedEntity.setDisplayInterpolation(ticks, 0);
+        selectedEntity.setDisplayTransformationMatrix(m);
+        select reset;
+    }
+}
+
+function heroSkin(hero: num, side: str): str {
+    return "hs:" + (heroIds()[hero] as str) + "_" + side;
+}
+
+/** Spawn a rig wearing `skin`: seven display UUIDs, the head first, the gun last. */
+function spawnRig(at: loc, skin: str): list[str] {
+    line spot: loc = loc(at.x, at.y, at.z, 0, at.yaw + 180);
+    line ids: list[str] = [];
+    repeat (line i to 7) {
+        line model: str = skin + "_limb";
+        if (i == 1) {
+            model = skin + "_head";
+        } else if (i == 7) {
+            model = "hs:blank";
+        }
+        game.spawnItemDisplay(spot, item("paper").setModel(model));
+        lastEntity.setDisplayTeleportDuration(1);
+        lastEntity.setDisplayCullingSize(0, 0);
+        ids.append(lastEntity.uuid);
+    }
+    applyFrame(ids, global "clip idle"[1] as list, 0, vec(0, 0, 0));
+    applyFrame(ids, global "aim rifle"[9] as list, 0, vec(0, 0, 0));
+    return ids;
+}
+declare global "clip idle": list;
+declare global "aim rifle": list;
+declare global "clip death": list;
+
+function removeEntities(ids: list[str]) {
+    if (ids.len() > 0) {
+        select entitiesByUUID(ids);
+        selectedEntity.remove();
+        select reset;
+    }
+}
+
+function rigOf(id: str): list[str] {
+    if (var.isType(global "rig %var(id)", type="List")) {
+        return global "rig %var(id)" as list[str];
+    }
+    return [];
+}
+
+function dropRig(id: str) {
+    removeEntities(rigOf(id));
+    global "rig %var(id)" = [];
+}
+
+/** Hide the player's body and put their character on them. */
+function wearRig() {
+    dropRig(default.uuid);
+    default.givePotionEffect(pot("Invisibility", 1, 1000000), showIcon="False", particles="None");
+    default.setNameTagVisible(visible="Disable");
+    default.setCollidable(collision="Disable");
+    line side: str = "def";
+    if (global "team %uuid" == global "attackers" || global "team %uuid" == 3) {
+        side = "atk";
+    }
+    line rig = spawnRig(default.location, heroSkin(global "hero %uuid", side));
+    global "rig %uuid" = rig;
+    global "rigGun %uuid" = "";
+    default.setEntityHidden(rig, hidden="Enable");
+    select entitiesByUUID(rig);
+    selectedEntity.ride(default.uuid);
+    select reset;
+}
+
+/** Which aim table a weapon slot uses, and its model on the rig. */
+function rigHolds(): str {
+    line s = global "slot %uuid";
+    if (s == 1 && global "gun1 %uuid" > 0) {
+        return "rifle:" + (gunIds()[global "gun1 %uuid"] as str);
+    }
+    if (s == 2 || (s == 1 && global "gun1 %uuid" == 0)) {
+        return "pistol:" + (gunIds()[global "gun2 %uuid"] as str);
+    }
+    if (s == 3) {
+        return "knife:knife";
+    }
+    return "knife:";
+}
+
+/** Animates the player's rig for as long as they stay on the plot. */
+process rigLoop() {
+    line me: str = default.uuid;
+    line was: loc = default.location;
+    line name: str = "";
+    line frame = 1;
+    line hold = 0;
+    line kind: str = "rifle";
+    line sentAim = 0;
+    line sentYaw = 1000;
+    line sentLow = 0;
+    line flew = 0;
+    line landing = 0;
+    while (game.plotPlayerUUIDs.find(me) > 0) {
+        line here: loc = default.location;
+        line rig = rigOf(me);
+        line dx = here.x - was.x;
+        line dz = here.z - was.z;
+        was = here;
+        if (rig.len() == 7) {
+            line low = global "low %uuid";
+            // which clip
+            line fwd = 0 - num.sin(here.yaw) * dx + num.cos(here.yaw) * dz;
+            line right = 0 - num.cos(here.yaw) * dx - num.sin(here.yaw) * dz;
+            line want: str = "idle";
+            if (low == 1) {
+                want = "crouch";
+            }
+            line stepping: str = "";
+            if (num.abs(fwd) > 0.03 || num.abs(right) > 0.03) {
+                if (num.abs(fwd) >= num.abs(right) * 0.9) {
+                    stepping = "_b";
+                    if (fwd > 0) {
+                        stepping = "_f";
+                    }
+                } else {
+                    stepping = "_l";
+                    if (right > 0) {
+                        stepping = "_r";
+                    }
+                }
+                want = "walk" + stepping;
+                if (low == 1) {
+                    want = "crouch" + stepping;
+                }
+            }
+            line air = global "air %uuid";
+            if (air > 1 && low == 0) {
+                want = "fall";
+                if (air < 8) {
+                    want = "jump";
+                }
+                flew = 1;
+            } else if (flew == 1 && air == 0) {
+                flew = 0;
+                landing = 6;
+            }
+            if (landing > 0 && low == 0) {
+                landing -= 1;
+                if (stepping == "") {
+                    want = "land";
+                }
+            }
+            hold -= 1;
+            line ticks = 0;
+            if (want != name) {
+                name = want;
+                frame = 1;
+                hold = 0;
+                ticks = 3;          // blend from whatever it was doing
+            }
+            if (hold <= 0) {
+                line frames = global "clip %var(name)";
+                if (frame > frames.len() && global "clipLoop %var(name)" == 1) {
+                    frame = 1;
+                }
+                if (frame <= frames.len()) {
+                    hold = global "clipStep %var(name)";
+                    if (ticks == 0) {
+                        ticks = hold;
+                    }
+                    applyFrame(rig, frames[frame] as list, ticks, vec(0, 0, 0));
+                    frame += 1;
+                }
+            }
+            // facing
+            if (num.abs(here.yaw - sentYaw) > 0.5) {
+                sentYaw = here.yaw;
+                line turn = (here.yaw + 540) % 360 - 180;
+                select entitiesByUUID(rig);
+                selectedEntity.setRotation(0, (turn + 360) % 360 - 180);
+                select reset;
+            }
+            // what it holds, and where that points
+            line holds: str = rigHolds();
+            if (holds != global "rigGun %uuid") {
+                global "rigGun %uuid" = holds;
+                line parts: list = holds.split(":");
+                kind = parts[1] as str;
+                line model: str = "hs:blank";
+                if (holds != "knife:") {
+                    model = "hs:" + (parts[2] as str) + "_held";
+                }
+                select entitiesByUUID(rig[7]);
+                selectedEntity.setItemDisplayItem(item("paper").setModel(model));
+                select reset;
+                sentAim = 0;
+            }
+            line aim = num.clamp(num.round((here.pitch + 80) / 10) + 1, 1, 17);
+            if (aim != sentAim || low != sentLow) {
+                sentAim = aim;
+                sentLow = low;
+                line shift = vec(0, 0, 0);
+                if (low == 1) {
+                    shift = crouchArms();
+                }
+                applyFrame(rig, global "aim %var(kind)"[aim] as list, 2, shift);
+            }
+        } else {
+            name = "";
+            sentAim = 0;
+            sentYaw = 1000;
+        }
+        wait(1);
+    }
+}
+
+/** Leave the player's rig behind as they fall: it plays the death clip and lies there. */
+process fallDown(rig: list[str], at: loc, rnd: num) {
+    select entitiesByUUID(rig);
+    selectedEntity.ride();
+    selectedEntity.teleport(loc(at.x, at.y + 1.8, at.z, 0, at.yaw + 180));
+    select reset;
+    select entitiesByUUID(rig[7]);
+    selectedEntity.setItemDisplayItem(item("paper").setModel("hs:blank"));
+    select reset;
+    wait(1);
+    for (line f of global "clip death") {
+        applyFrame(rig, f as list, 2, vec(0, 0, 0));
+        wait(2);
+    }
+    repeat (60) {
+        if (global "round" != rnd) {
+            break;
+        }
+        wait(5);
+    }
+    removeEntities(rig);
+}

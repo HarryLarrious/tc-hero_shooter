@@ -1,0 +1,85 @@
+// The heads-up display: the score and clock at the top, health, ammunition and
+// abilities above the hotbar.
+
+function clockText(ticks: num): str {
+    line s = num.max(0, num.ceil(ticks / 20));
+    line sec = s % 60;
+    line pad: str = "";
+    if (sec < 10) {
+        pad = "0";
+    }
+    return "" + num.floor(s / 60) + ":" + pad + sec;
+}
+
+function pips(n: num, of_: num, colour: str): str {
+    return "<" + colour + ">" + ("■").repeat(n) + "<#39424F>" + ("■").repeat(num.max(0, of_ - n));
+}
+
+function drawHud() {
+    line place: str = global "place %uuid";
+    if (place == "match") {
+        line p: str = global "phase";
+        line mine = global "score1";
+        line theirs = global "score2";
+        if (global "team %uuid" == 2) {
+            mine = global "score2";
+            theirs = global "score1";
+        }
+        line clock: str = "<white>" + clockText(global "phaseEnd" - now());
+        if (p == "buy") {
+            clock = "<#5CE6C6>BUY " + clock;
+        } else if (p == "planted") {
+            clock = "<#C8A8FF><b>CHARGE PLANTED</b>";
+        } else if (p == "over") {
+            clock = "<gray>ROUND OVER";
+        }
+        line us: str = teamColour(global "team %uuid");
+        line them: str = teamColour(3 - global "team %uuid");
+        line title: str = us + pips(living(global "team %uuid").len(), 0, "white") + "  " + us + "<b>" + mine + "</b>   " + clock + "   " + them + "<b>" + theirs + "</b>  " + pips(living(3 - global "team %uuid").len(), 0, "gray");
+        default.setBossBar(mini(title), 1, 1, 1, color="White");
+    } else {
+        default.setBossBar(mini("<#5CE6C6>Practice range   <gray>slot 9: every weapon is free   <white>@menu <gray>to leave"), 1, 1, 1, color="White");
+    }
+    if (global "alive %uuid" != 1 || global "work %uuid" > 0) {
+        return;
+    }
+    line hero = global "hero %uuid";
+    line hp = num.ceil(global "hp %uuid");
+    line tone: str = "white";
+    if (hp <= 35) {
+        tone = "#FF6B4A";
+    }
+    line out: str = "<" + tone + "><b>" + hp + "</b>";
+    if (global "armour %uuid" > 0) {
+        out = out + " <#7FB8FF>+" + num.ceil(global "armour %uuid");
+    }
+    line gun = heldGun();
+    if (gun > 0) {
+        line ammo: str = "" + magLeft();
+        if (global "reload %uuid" > 0) {
+            ammo = "<gray>reloading";
+        } else if (magLeft() <= (gunMags()[gun] as num) * 0.25) {
+            ammo = "<#FF6B4A>" + ammo;
+        }
+        out = out + "   <gray>" + (gunNames()[gun] as str) + " <white><b>" + ammo + "</b> <dark_gray>/ <gray>" + spareLeft();
+    }
+    out = out + "   ";
+    line c: str = heroColours()[hero] as str;
+    repeat (line n to 3) {
+        line k = abilityOf(hero, n);
+        out = out + " <gray>" + (n + 3) + pips(usesLeft(n), abilityUses()[k] as num, c);
+    }
+    line need = ultCost(hero);
+    line have = global "ult %uuid";
+    if (global "knives %uuid" > 0) {
+        out = out + " <" + c + ">" + global "knives %uuid" + " knives";
+    } else if (have >= need) {
+        out = out + " <" + c + "><b>7 " + (abilityNames()[abilityOf(hero, 4)] as str) + "</b>";
+    } else {
+        out = out + " <gray>7 <dark_gray>" + have + "/" + need;
+    }
+    if (global "phase" == "buy" && place == "match") {
+        out = out + "   <#5CE6C6>" + global "credits %uuid";
+    }
+    default.sendActionBar(mini(out));
+}

@@ -1,0 +1,117 @@
+// The practice range: a hall of its own beside the map, three targets that
+// wear the characters' skins, every weapon free. @range builds it, once.
+
+function rangeAt(): loc {
+    return loc(400.5, 101, 330.5, 0, 0);
+}
+
+function buildRange() {
+    line o = rangeAt();
+    line x = num.floor(o.x);
+    line z = num.floor(o.z);
+    game.setRegion(item("polished_deepslate"), loc(x - 15, 99, z - 5), loc(x + 15, 100, z + 52));
+    game.setRegion(item("smooth_stone"), loc(x - 12, 100, z - 3), loc(x + 12, 100, z + 49));
+    game.setRegion(item("stone_bricks"), loc(x - 15, 101, z - 5), loc(x - 14, 108, z + 52));
+    game.setRegion(item("stone_bricks"), loc(x + 14, 101, z - 5), loc(x + 15, 108, z + 52));
+    game.setRegion(item("stone_bricks"), loc(x - 13, 101, z + 51), loc(x + 13, 108, z + 52));
+    game.setRegion(item("stone_bricks"), loc(x - 13, 101, z - 5), loc(x + 13, 108, z - 4));
+    game.setRegion(item("calcite"), loc(x - 13, 101, z + 50), loc(x + 13, 107, z + 50));
+    repeat (line i to 5) {
+        line d = z + i * 10;
+        game.setRegion(item("waxed_cut_copper"), loc(x - 12, 100, d), loc(x + 12, 100, d));
+        game.setRegion(item("waxed_cut_copper"), loc(x - 13, 101, d), loc(x - 13, 108, d));
+        game.setRegion(item("waxed_cut_copper"), loc(x + 13, 101, d), loc(x + 13, 108, d));
+        game.setRegion(item("sea_lantern"), loc(x - 14, 106, d + 5), loc(x - 14, 107, d + 5));
+        game.setRegion(item("sea_lantern"), loc(x + 14, 106, d + 5), loc(x + 14, 107, d + 5));
+    }
+}
+
+function dummyIds(): list[str] {
+    return ["target1", "target2", "target3", "target4"];
+}
+
+function placeDummies() {
+    line o = rangeAt();
+    repeat (line i to 4) {
+        line id: str = "target" + i;
+        line at: loc = loc(o.x - 9 + i * 3.6, 101, o.z + i * 10, 0, 180);
+        global "hp %var(id)" = 150;
+        global "alive %var(id)" = 1;
+        global "low %var(id)" = 0;
+        global "team %var(id)" = 0;
+        global "at %var(id)" = at;
+        global "rig %var(id)" = spawnRig(loc(at.x, at.y + 1.8, at.z, 0, at.yaw), heroSkin(i, "def"));
+    }
+}
+
+/** The second target walks from side to side. */
+process moveDummies() {
+    line o = rangeAt();
+    line id: str = "target2";
+    line x = 0;
+    line way = 1;
+    while (game.playerCount > 0) {
+        if (peopleInRange() > 0) {
+            x += way * 0.22;
+            if (num.abs(x) > 5) {
+                way = 0 - way;
+                x = way * -5;
+            }
+            line at: loc = loc(o.x + x, 101, o.z + 20, 0, 180);
+            global "at %var(id)" = at;
+            select entitiesByUUID(rigOf(id));
+            selectedEntity.teleport(loc(at.x, at.y + 1.8, at.z, 0, 0));
+            select reset;
+            wait(1);
+        } else {
+            wait(20);
+        }
+    }
+}
+
+function peopleInRange(): num {
+    line n = 0;
+    for (line p of game.plotPlayerUUIDs) {
+        line id: str = p as str;
+        if (global "place %var(id)" == "range") {
+            n += 1;
+        }
+    }
+    return n;
+}
+
+function dummyHit(id: str, amount: num, by: str, how: str, head: num) {
+    line left = global "hp %var(id)" - amount;
+    line t: loc = global "at %var(id)";
+    line note: str = "<gray>" + how + " <white>" + amount;
+    if (head == 1) {
+        note = note + " <#FF6B4A>headshot";
+    }
+    select playersByName(by);
+    selected.sendMessage(mini(note + " <dark_gray>at " + num.round(dist3(global "at %var(by)", t)) + " m"));
+    if (left <= 0) {
+        left = 150;
+        selected.playSound(snd("Pling", 1.7, 1));
+        allPlayers.displayParticleEffect(par("Poof", amount=14, spreadHoriz=0.4, spreadVert=0.8), loc(t.x, t.y + 1, t.z));
+    }
+    select reset;
+    global "hp %var(id)" = left;
+}
+
+function enterRange() {
+    unqueue(default.uuid);
+    uiClose();
+    global "place %uuid" = "range";
+    global "team %uuid" = 3;
+    global "gun1 %uuid" = 14;
+    global "gun2 %uuid" = 4;
+    global "credits %uuid" = 9000;
+    global "ult %uuid" = 9;
+    readyBody();
+    global "charge4 %uuid" = 2;
+    global "charge5 %uuid" = 2;
+    default.teleport(rangeAt());
+    global "at %uuid" = default.location;
+    wearRig();
+    equip(1);
+}

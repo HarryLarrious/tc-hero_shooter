@@ -1,0 +1,715 @@
+// What the abilities do. cast(n) runs as the player who used ability n.
+// Whatever lasts is a process of its own, and stops when the round changes.
+
+/** Use ability n (1-4), if there is one left. */
+function cast(n: num) {
+    line hero = global "hero %uuid";
+    line k = abilityOf(hero, n);
+    if (canFight() == 0 || (global "phase" == "buy" && global "place %uuid" != "range")) {
+        return;
+    }
+    if (n == 4 && global "knives %uuid" > 0) {
+        throwKnife();
+        return;
+    }
+    if (usesLeft(n) <= 0) {
+        default.playSound(snd("Villager No", 1.4, 0.5));
+        equip(global "last %uuid");
+        return;
+    }
+    line team = global "team %uuid";
+    line me: str = default.uuid;
+    line eye: loc = default.eyeLocation;
+    line here: loc = default.location;
+    line rnd = global "round";
+    // the ones that can fail do so before they are spent
+    line target: str = "";
+    if (k == 19) {
+        target = patchTarget();
+        if (target == "") {
+            default.sendActionBar(mini("<gray>Nobody hurt to patch up"));
+            return;
+        }
+    } else if (k == 20) {
+        target = fallenMate();
+        if (target == "") {
+            default.sendActionBar(mini("<gray>Look at where a teammate fell"));
+            return;
+        }
+    }
+    if (n == 4) {
+        if (global "place %uuid" != "range") {
+            global "ult %uuid" = 0;
+        }
+        announce("<" + (heroColours()[hero] as str) + ">" + nameOf(me) + " <white>used " + (abilityNames()[k] as str));
+        chime(snd("Bell Resonate", 1.2, 1));
+    } else if (global "place %uuid" != "range") {
+        addUse(n, -1);
+        if (n == 3) {
+            global "streak %uuid" = 0;
+            if (hero >= 3) {
+                global "back6 %uuid" = now() + 800;       // 40 seconds
+            }
+        }
+    }
+    if (k == 1) {
+        start flare(eye, team, rnd);
+    } else if (k == 2) {
+        start flask(eye, team, me, rnd);
+    } else if (k == 3) {
+        start kindle(me, rnd);
+    } else if (k == 4) {
+        global "ultEnds %uuid" = now() + 200;
+        allPlayers.playSound(snd("Blaze Shoot", 0.6, 1.6), here);
+        start burning(me, rnd);
+    } else if (k == 5) {
+        start cloudlet(eye, rnd);
+    } else if (k == 6) {
+        default.launchUp(1.15, addToCurrentVel="False");
+        allPlayers.displayParticleEffect(par("Gust"), here);
+        allPlayers.playSound(snd("Breeze Jump", 1.1, 1.4), here);
+    } else if (k == 7) {
+        tailwind(here);
+    } else if (k == 8) {
+        global "knives %uuid" = 5;
+        allPlayers.playSound(snd("Breeze Charge", 1.2, 1.3), here);
+        return;             // stays in hand: every click throws one
+    } else if (k == 9) {
+        start shockbolt(eye, team, me, rnd);
+    } else if (k == 10) {
+        glare(eye, team);
+    } else if (k == 11) {
+        start beaconDart(eye, team, rnd);
+    } else if (k == 12) {
+        start firstLight(team, rnd);
+    } else if (k == 13) {
+        start downpour(eye, team, rnd);
+    } else if (k == 14) {
+        start staticFront(eye, team, rnd);
+    } else if (k == 15) {
+        start smoke(aimSpot(eye, 55), 4.1, 300, rnd);
+    } else if (k == 16) {
+        start thunderhead(floorAt(aimSpot(eye, 45)), team, me, rnd);
+    } else if (k == 17) {
+        start bulkhead(floorAt(aimSpot(eye, 9)), eye.yaw, rnd);
+    } else if (k == 18) {
+        start tripline(floorAt(aimSpot(eye, 6)), team, me, rnd);
+    } else if (k == 19) {
+        line amount = 100;
+        if (target == me) {
+            amount = 50;
+        }
+        start patchUp(target, amount, rnd);
+    } else if (k == 20) {
+        revive(target);
+    }
+    equip(global "last %uuid");
+}
+
+/** The spot looked at, up to `far` blocks off, just clear of the surface. */
+function aimSpot(eye: loc, far: num): loc {
+    line hit: loc = game.raycast(eye, far, blockCollision="Solid blocks");
+    return ahead(eye, num.max(0, dist3(eye, hit) - 0.5));
+}
+
+/** Throw `model` from `eye`: it flies in an arc and bounces off walls. Returns
+    where it was after `fuse` ticks, or where it landed if `land` is 1. */
+function toss(eye: loc, model: str, speed: num, fuse: num, land: num): loc {
+    line p: loc = ahead(eye, 0.6);
+    line v = facing(eye) * speed;
+    game.spawnItemDisplay(loc(p.x, p.y, p.z), item(model));
+    line ent: str = lastEntity.uuid;
+    lastEntity.setDisplayTeleportDuration(1);
+    lastEntity.setDisplayScale(0.45, 0.45, 0.45);
+    allPlayers.playSound(snd("Snowball Throw", 0.8, 1), eye);
+    repeat (fuse) {
+        v = v + vec(0, -0.045, 0);
+        line step = v.len();
+        line flat = num.root(v.x * v.x + v.z * v.z);
+        line look: loc = loc(p.x, p.y, p.z, 0 - num.atan2(v.y, num.max(0.001, flat)), num.atan2(0 - v.x, v.z));
+        line hit: loc = game.raycast(look, step + 0.2, blockCollision="Solid blocks");
+        line d = dist3(look, hit);
+        if (d < step + 0.15) {
+            p = ahead(look, num.max(0, d - 0.15));
+            // did it meet the floor? there is one right under it, and it was falling
+            line under: loc = game.raycast(loc(p.x, p.y, p.z, 90, 0), 0.4, blockCollision="Solid blocks");
+            if (v.y < 0 && p.y - under.y < 0.35) {
+                if (land == 1) {
+                    break;
+                }
+                v = vec(v.x * 0.5, 0 - v.y * 0.35, v.z * 0.5);
+            } else {
+                // a wall: turn back along the axis it can't go on
+                line sx: loc = game.raycast(loc(p.x, p.y, p.z, 0, num.atan2(0 - v.x, 0)), num.abs(v.x) + 0.3, blockCollision="Solid blocks");
+                if (num.abs(sx.x - p.x) < num.abs(v.x) + 0.2) {
+                    v = vec(0 - v.x * 0.45, v.y, v.z * 0.7);
+                } else {
+                    v = vec(v.x * 0.7, v.y, 0 - v.z * 0.45);
+                }
+            }
+        } else {
+            p = loc(p.x + v.x, p.y + v.y, p.z + v.z);
+        }
+        select entitiesByUUID(ent);
+        selectedEntity.teleport(p);
+        select reset;
+        wait(1);
+    }
+    select entitiesByUUID(ent);
+    selectedEntity.remove();
+    select reset;
+    return p;
+}
+
+/** A shader-drawn effect: `model` at a spot, `w` blocks wide and `h` high. */
+function effect(model: str, at: loc, w: num, h: num): str {
+    game.spawnItemDisplay(loc(at.x, at.y, at.z, 0, at.yaw), item("paper").setModel(model));
+    lastEntity.setDisplayScale(w, h, w);
+    lastEntity.setDisplayCullingSize(0, 0);
+    lastEntity.setDisplayBrightness(15, 15);
+    return lastEntity.uuid;
+}
+
+/** Blind a player for `ticks`: white, fading. */
+function blind(id: str, ticks: num) {
+    select playersByName(id);
+    selected.sendTitle(mini(overlay(20)), mini(""), num.floor(ticks * 0.45), 0, num.floor(ticks * 0.75));
+    selected.playSound(snd("Bell Resonate", 1.8, 0.7));
+    select reset;
+}
+
+/** Blind everybody of the other team who can see a spot and is facing it. */
+function flashAt(at: loc, team: num, ticks: num) {
+    allPlayers.displayParticleEffect(par("Flash"), at);
+    allPlayers.playSound(snd("Firework Large Blast", 1.7, 1.6), at);
+    for (line p of foesOf(team)) {
+        line id: str = p as str;
+        if (id.startsWith("target")) {
+            continue;
+        }
+        line t: loc = global "at %var(id)";
+        line eye: loc = loc(t.x, t.y + 1.6, t.z, t.pitch, t.yaw);
+        line d = num.max(0.1, dist3(eye, at));
+        line way = vec((at.x - eye.x) / d, (at.y - eye.y) / d, (at.z - eye.z) / d);
+        line see = way.dot(facing(eye));
+        if (d < 40 && see > 0.2) {
+            if (clear(eye, at) == 1) {
+                blind(id, num.round(ticks * num.min(1, see + 0.35)));
+            }
+        }
+    }
+}
+
+/** Mark an enemy for `team` through walls, for `ticks`. */
+process mark(id: str, team: num, ticks: num, rnd: num) {
+    line t: loc = global "at %var(id)";
+    game.spawnTextDisplay(loc(t.x, t.y + 1.1, t.z), mini("<#FF5A4A><b>[ ! ]"));
+    line ent: str = lastEntity.uuid;
+    lastEntity.setDisplayBillboard(type="Center");
+    lastEntity.setTextDisplaySeeThrough(seeThrough="Enable");
+    lastEntity.setTextDisplayBackground("#FF3020", 25);
+    lastEntity.setDisplayTeleportDuration(2);
+    lastEntity.setDisplayScale(1.6, 1.6, 1.6);
+    lastEntity.setDisplayBrightness(15, 15);
+    for (line p of game.plotPlayerUUIDs) {
+        line who: str = p as str;
+        if (global "team %var(who)" != team) {
+            select playersByName(who);
+            selected.setEntityHidden([ent], hidden="Enable");
+            select reset;
+        }
+    }
+    if (!id.startsWith("target")) {
+        select playersByName(id);
+        selected.sendActionBar(mini("<#FF5A4A>You've been seen"));
+        selected.playSound(snd("Bell", 0.7, 1));
+        select reset;
+    }
+    repeat (num.floor(ticks / 2)) {
+        if (global "round" != rnd) {
+            break;
+        }
+        line at: loc = global "at %var(id)";
+        select entitiesByUUID(ent);
+        selectedEntity.teleport(loc(at.x, at.y + 1.1, at.z));
+        select reset;
+        wait(2);
+    }
+    select entitiesByUUID(ent);
+    selectedEntity.remove();
+    select reset;
+}
+declare global "team %var(who)": num;
+
+function slow(id: str, ticks: num) {
+    global "slowed %var(id)" = now() + ticks;
+}
+
+function stun(id: str, ticks: num) {
+    global "stunned %var(id)" = now() + ticks;
+    global "slowed %var(id)" = now() + ticks;
+    if (!id.startsWith("target")) {
+        select playersByName(id);
+        selected.givePotionEffect(pot("Nausea", 1, ticks + 30), showIcon="False", particles="None");
+        selected.playSound(snd("Elder Guardian Curse", 1.8, 0.4));
+        select reset;
+    }
+}
+
+// ---- Ember
+
+process flare(eye: loc, team: num, rnd: num) {
+    line at = toss(eye, "glowstone_dust", 1.15, 16, 0);
+    if (global "round" == rnd) {
+        flashAt(at, team, 45);
+    }
+}
+
+process flask(eye: loc, team: num, by: str, rnd: num) {
+    line at = floorAt(toss(eye, "fire_charge", 0.95, 60, 1));
+    if (global "round" != rnd) {
+        endthread;
+    }
+    line ent = effect("hs:fx_fire", loc(at.x, at.y + 0.07, at.z), 7, 1);
+    allPlayers.playSound(snd("Fire Charge Use", 0.8, 1.6), at);
+    repeat (line i to 20) {
+        if (global "round" != rnd) {
+            break;
+        }
+        allPlayers.displayParticleEffect(par("Flame", amount=10, spreadHoriz=1.7, spreadVert=0.2), loc(at.x, at.y + 0.3, at.z));
+        if (i % 4 == 1) {
+            allPlayers.playSound(snd("Fire Ambient", 1, 1.4), at);
+        }
+        for (line p of foesOf(team)) {
+            line id: str = p as str;
+            line t: loc = global "at %var(id)";
+            if (dist3(at, t) < 3.4 && num.abs(t.y - at.y) < 1.6) {
+                hurt(id, 10, by, "Cinder Flask", 0);
+            }
+        }
+        wait(5);
+    }
+    removeEntities([ent]);
+}
+
+process kindle(id: str, rnd: num) {
+    line at: loc = global "at %var(id)";
+    allPlayers.playSound(snd("Fire Charge Use", 1.5, 0.8), at);
+    repeat (10) {
+        if (global "round" != rnd) {
+            endthread;
+        }
+        heal(id, 5);
+        wait(6);
+    }
+}
+
+process burning(id: str, rnd: num) {
+    repeat (50) {
+        if (global "round" != rnd || global "alive %var(id)" != 1) {
+            endthread;
+        }
+        line at: loc = global "at %var(id)";
+        allPlayers.displayParticleEffect(par("Flame", amount=4, spreadHoriz=0.35, spreadVert=0.5), loc(at.x, at.y + 0.8, at.z));
+        wait(4);
+    }
+}
+
+// ---- Gale
+
+process cloudlet(eye: loc, rnd: num) {
+    line at = toss(eye, "wind_charge", 1.2, 14, 1);
+    if (global "round" == rnd) {
+        smokeFor(at, 2.6, 90, rnd);
+    }
+}
+
+/** Dash the way the player is moving, or forwards from standing. */
+function tailwind(here: loc) {
+    line yaw = here.yaw;
+    line x = 0;
+    line z = 0;
+    if (default.isMovementKeyPressed(forward="Pressed")) { z += 1; }
+    if (default.isMovementKeyPressed(backward="Pressed")) { z -= 1; }
+    if (default.isMovementKeyPressed(left="Pressed")) { x -= 1; }
+    if (default.isMovementKeyPressed(right="Pressed")) { x += 1; }
+    if (x != 0 || z != 0) {
+        yaw = yaw + num.atan2(x, z);
+    }
+    line goal: loc = loc(here.x - num.sin(yaw) * 10, here.y + 1.2, here.z + num.cos(yaw) * 10);
+    default.launchTowardLocation(goal, 2.1, addToCurrentVel="False", ignoreDistance="True");
+    allPlayers.displayParticleEffect(par("Gust"), loc(here.x, here.y + 0.8, here.z));
+    allPlayers.playSound(snd("Breeze Slide", 1.3, 1.6), here);
+}
+
+function throwKnife() {
+    if (now() < global "nextShot %uuid") {
+        return;
+    }
+    global "nextShot %uuid" = now() + 7;
+    global "knives %uuid" -= 1;
+    line eye: loc = default.eyeLocation;
+    line hit = lineHit(eye, 80);
+    line f = facing(eye);
+    line reach = hit[3] as num;
+    allPlayers.displayParticleRay(par("End Rod"), ahead(eye, 1.2), vec(f.x * reach, f.y * reach, f.z * reach), 1.2);
+    allPlayers.playSound(snd("Trident Throw", 1.7, 1.3), eye);
+    line id: str = hit[1] as str;
+    line zone = hit[2] as num;
+    if (zone == 1) {
+        hurt(id, 150, default.uuid, "Kite Knives", 1);
+    } else if (zone > 0) {
+        hurt(id, 50, default.uuid, "Kite Knives", 0);
+    }
+    if (global "knives %uuid" <= 0) {
+        equip(global "last %uuid");
+    }
+}
+
+// ---- Lumen
+
+process shockbolt(eye: loc, team: num, by: str, rnd: num) {
+    line at = toss(eye, "lightning_rod", 1.5, 60, 1);
+    allPlayers.playSound(snd("Pling", 1.9, 1), at);
+    wait(10);
+    if (global "round" != rnd) {
+        endthread;
+    }
+    allPlayers.displayParticleEffect(par("Electric Spark", amount=60, spreadHoriz=1.6, spreadVert=1), at);
+    allPlayers.displayParticleSphere(par("Electric Spark"), at, 9);
+    allPlayers.playSound(snd("Lightning Impact", 1.7, 1.2), at);
+    for (line p of foesOf(team)) {
+        line id: str = p as str;
+        if (dist3(at, global "at %var(id)") < 4.6) {
+            hurt(id, 10, by, "Shockbolt", 0);
+            stun(id, 60);
+        }
+    }
+}
+
+/** A burst of light in front, walls or not. */
+function glare(eye: loc, team: num) {
+    allPlayers.displayParticleEffect(par("Flash"), ahead(eye, 2));
+    allPlayers.playSound(snd("Beacon Power Select", 1.8, 1.4), eye);
+    line f = facing(eye);
+    for (line p of foesOf(team)) {
+        line id: str = p as str;
+        line t: loc = global "at %var(id)";
+        line d = num.max(0.1, dist3(eye, t));
+        line way = vec((t.x - eye.x) / d, (t.y + 1 - eye.y) / d, (t.z - eye.z) / d);
+        if (d < 14 && way.dot(f) > 0.6) {
+            if (!id.startsWith("target")) {
+                blind(id, 36);
+            }
+        }
+    }
+}
+
+process beaconDart(eye: loc, team: num, rnd: num) {
+    line at = aimSpot(eye, 45);
+    game.spawnItemDisplay(at, item("end_rod"));
+    line ent: str = lastEntity.uuid;
+    lastEntity.setDisplayScale(0.6, 0.6, 0.6);
+    line f = facing(eye);
+    line d = dist3(eye, at);
+    allPlayers.displayParticleRay(par("End Rod"), eye, vec(f.x * d, f.y * d, f.z * d), 1.5);
+    allPlayers.playSound(snd("Arrow Shoot", 0.7, 1.4), eye);
+    repeat (2) {
+        wait(20);
+        if (global "round" != rnd) {
+            break;
+        }
+        allPlayers.displayParticleSphere(par("Wax Off"), at, 8);
+        allPlayers.playSound(snd("Amethyst Resonate", 1.2, 2), at);
+        for (line p of foesOf(team)) {
+            line id: str = p as str;
+            line t: loc = global "at %var(id)";
+            line chest: loc = loc(t.x, t.y + 1.2, t.z);
+            if (dist3(at, chest) < 28) {
+                if (clear(at, chest) == 1) {
+                    start mark(id, team, 30, rnd);
+                }
+            }
+        }
+        wait(16);
+    }
+    removeEntities([ent]);
+}
+
+process firstLight(team: num, rnd: num) {
+    repeat (3) {
+        if (global "round" != rnd) {
+            endthread;
+        }
+        chime(snd("Beacon Activate", 1.6, 1));
+        for (line p of foesOf(team)) {
+            start mark(p as str, team, 24, rnd);
+        }
+        wait(60);
+    }
+}
+
+// ---- Nimbus
+
+process downpour(eye: loc, team: num, rnd: num) {
+    line at = floorAt(toss(eye, "snowball", 1.05, 60, 1));
+    if (global "round" != rnd) {
+        endthread;
+    }
+    line ent = effect("hs:fx_field", loc(at.x, at.y + 0.07, at.z), 9.5, 1);
+    allPlayers.playSound(snd("Player Splash", 0.7, 1.4), at);
+    repeat (28) {
+        if (global "round" != rnd) {
+            break;
+        }
+        allPlayers.displayParticleEffect(par("Falling Water", amount=12, spreadHoriz=2.2, spreadVert=0.6), loc(at.x, at.y + 2.4, at.z));
+        for (line p of foesOf(team)) {
+            line id: str = p as str;
+            if (dist3(at, global "at %var(id)") < 4.7) {
+                slow(id, 14);
+            }
+        }
+        wait(5);
+    }
+    removeEntities([ent]);
+}
+
+process staticFront(eye: loc, team: num, rnd: num) {
+    line f = facing(loc(0, 0, 0, 0, eye.yaw));
+    line done: list[str] = [];
+    allPlayers.playSound(snd("Warden Sonic Boom", 1.8, 0.7), eye);
+    repeat (line i to 16) {
+        if (global "round" != rnd) {
+            endthread;
+        }
+        line at: loc = loc(eye.x + f.x * i * 1.6, eye.y - 0.3, eye.z + f.z * i * 1.6);
+        allPlayers.displayParticleEffect(par("Electric Spark", amount=24, spreadHoriz=1.2, spreadVert=1), at);
+        allPlayers.displayParticleEffect(par("Large Smoke", amount=10, spreadHoriz=1.1, spreadVert=0.9), at);
+        for (line p of foesOf(team)) {
+            line id: str = p as str;
+            line t: loc = global "at %var(id)";
+            if (done.find(id) == 0 && dist3(at, loc(t.x, t.y + 1, t.z)) < 2.7) {
+                done.append(id);
+                if (!id.startsWith("target")) {
+                    select playersByName(id);
+                    selected.givePotionEffect(pot("Darkness", 1, 60), pot("Blindness", 1, 45), showIcon="False", particles="None");
+                    select reset;
+                }
+            }
+        }
+        wait(1);
+    }
+}
+
+process smoke(at: loc, r: num, ticks: num, rnd: num) {
+    smokeFor(loc(at.x, at.y + 0.6, at.z), r, ticks, rnd);
+}
+
+/** A ball of smoke the pack's shader draws. Whoever stands in it can't see out. */
+function smokeFor(at: loc, r: num, ticks: num, rnd: num) {
+    line ent = effect("hs:fx_smoke", loc(at.x, at.y, at.z), 0.1, 0.1);
+    allPlayers.playSound(snd("Fire Extinguish", 0.6, 1.4), at);
+    wait(1);
+    select entitiesByUUID(ent);
+    selectedEntity.setDisplayInterpolation(8, 0);
+    selectedEntity.setDisplayScale(r * 2, r * 2, r * 2);
+    select reset;
+    repeat (num.floor(ticks / 5)) {
+        if (global "round" != rnd) {
+            break;
+        }
+        for (line p of game.plotPlayerUUIDs) {
+            line id: str = p as str;
+            if (global "alive %var(id)" == 1) {
+                line t: loc = global "at %var(id)";
+                if (dist3(at, loc(t.x, t.y + 1.5, t.z)) < r) {
+                    select playersByName(id);
+                    selected.givePotionEffect(pot("Blindness", 1, 22), showIcon="False", particles="None");
+                    select reset;
+                }
+            }
+        }
+        wait(5);
+    }
+    select entitiesByUUID(ent);
+    selectedEntity.setDisplayInterpolation(8, 0);
+    selectedEntity.setDisplayScale(0.01, 0.01, 0.01);
+    select reset;
+    wait(8);
+    removeEntities([ent]);
+}
+
+process thunderhead(at: loc, team: num, by: str, rnd: num) {
+    line ent = effect("hs:fx_field", loc(at.x, at.y + 0.08, at.z), 15, 1);
+    allPlayers.playSound(snd("Lightning Thunder", 0.7, 3), at);
+    wait(16);
+    repeat (line i to 10) {
+        if (global "round" != rnd) {
+            break;
+        }
+        line turn = num.randomd(0, 360);
+        line away = num.randomd(1, 6.5);
+        line spot: loc = loc(at.x + num.cos(turn) * away, at.y, at.z + num.sin(turn) * away);
+        allPlayers.displayParticleLine(par("Electric Spark"), loc(spot.x, spot.y + 12, spot.z), spot, 0.35);
+        allPlayers.playSound(snd("Lightning Impact", 1.2, 2), spot);
+        for (line p of foesOf(team)) {
+            line id: str = p as str;
+            line t: loc = global "at %var(id)";
+            if (dist3(at, t) < 7.4) {
+                hurt(id, 22, by, "Thunderhead", 0);
+                slow(id, 18);
+            }
+        }
+        wait(15);
+    }
+    removeEntities([ent]);
+}
+
+// ---- Rook
+
+/** A wall across the way you look. It only takes empty blocks, and gives them back. */
+process bulkhead(at: loc, yaw: num, rnd: num) {
+    line spots: list[loc] = [];
+    repeat (line i to 7) {
+        repeat (line j to 3) {
+            line spot: loc = loc(num.floor(at.x + num.cos(yaw) * (i - 4)) + 0.5, num.floor(at.y + 0.3) + j - 1, num.floor(at.z + num.sin(yaw) * (i - 4)) + 0.5);
+            if (game.blockEquals(spot, item("air"))) {
+                line taken = 0;
+                for (line p of game.plotPlayerUUIDs) {
+                    line id: str = p as str;
+                    if (global "alive %var(id)" == 1) {
+                        line t: loc = global "at %var(id)";
+                        if (num.abs(t.x - spot.x) < 0.8 && num.abs(t.z - spot.z) < 0.8 && t.y - spot.y < 1 && spot.y - t.y < 1.9) {
+                            taken = 1;
+                        }
+                    }
+                }
+                if (taken == 0) {
+                    game.setBlock(item("waxed_cut_copper"), spot);
+                    spots.append(spot);
+                }
+            }
+        }
+        wait(1);
+    }
+    allPlayers.playSound(snd("Iron Door Close", 0.6, 2), at);
+    repeat (120) {
+        if (global "round" != rnd) {
+            break;
+        }
+        wait(5);
+    }
+    for (line s of spots) {
+        game.setBlock(item("air"), s as loc);
+    }
+    allPlayers.playSound(snd("Copper Block Break", 0.7, 2), at);
+}
+
+process tripline(at: loc, team: num, by: str, rnd: num) {
+    allPlayers.playSound(snd("Tripwire Attach", 1.1, 0.8), at);
+    game.spawnItemDisplay(loc(at.x, at.y + 0.12, at.z), item("tripwire_hook"));
+    line ent: str = lastEntity.uuid;
+    lastEntity.setDisplayScale(0.5, 0.5, 0.5);
+    select playersByName(living(3 - team));
+    selected.setEntityHidden([ent], hidden="Enable");
+    select reset;
+    wait(20);
+    while (global "round" == rnd) {
+        line hit = 0;
+        for (line p of foesOf(team)) {
+            line id: str = p as str;
+            if (dist3(at, global "at %var(id)") < 2.8) {
+                hit = 1;
+                hurt(id, 5, by, "Tripline", 0);
+                slow(id, 60);
+                start mark(id, team, 60, rnd);
+            }
+        }
+        if (hit == 1) {
+            allPlayers.playSound(snd("Tripwire Click On", 0.6, 1.6), at);
+            select playersByName(by);
+            selected.sendActionBar(mini("<#A9C08A>Your tripline caught somebody"));
+            selected.playSound(snd("Bell", 1.6, 1));
+            select reset;
+            break;
+        }
+        wait(4);
+    }
+    removeEntities([ent]);
+}
+
+/** The hurt ally nearest the crosshair within 14 blocks, or yourself if hurt; "" nobody. */
+function patchTarget(): str {
+    line me: str = default.uuid;
+    line eye: loc = default.eyeLocation;
+    line f = facing(eye);
+    line best: str = "";
+    line close = 0.92;
+    for (line p of living(global "team %uuid")) {
+        line id: str = p as str;
+        if (id != me && global "hp %var(id)" < 100) {
+            line t: loc = global "at %var(id)";
+            line d = num.max(0.1, dist3(eye, loc(t.x, t.y + 1, t.z)));
+            line see = vec((t.x - eye.x) / d, (t.y + 1 - eye.y) / d, (t.z - eye.z) / d).dot(f);
+            if (d < 14 && see > close) {
+                close = see;
+                best = id;
+            }
+        }
+    }
+    if (best == "" && global "hp %uuid" < 100) {
+        return me;
+    }
+    return best;
+}
+
+process patchUp(id: str, amount: num, rnd: num) {
+    repeat (10) {
+        if (global "round" != rnd) {
+            endthread;
+        }
+        heal(id, amount / 10);
+        wait(8);
+    }
+}
+
+/** A dead teammate whose body is near where the player looks; "" nobody. */
+function fallenMate(): str {
+    line spot = aimSpot(default.eyeLocation, 14);
+    line best: str = "";
+    line near = 3.5;
+    for (line p of fighters()) {
+        line id: str = p as str;
+        if (global "alive %var(id)" == 0 && global "team %var(id)" == global "team %uuid" && id != default.uuid) {
+            line d = dist3(spot, global "fell %var(id)");
+            if (d < near) {
+                near = d;
+                best = id;
+            }
+        }
+    }
+    return best;
+}
+declare global "fell %var(id)": loc;
+declare global "fell %uuid": loc;
+
+function revive(id: str) {
+    line at: loc = global "fell %var(id)";
+    allPlayers.playSound(snd("Totem Use", 1, 1.6), at);
+    allPlayers.displayParticleEffect(par("Totem of Undying", amount=60, spreadHoriz=0.5, spreadVert=1), loc(at.x, at.y + 1, at.z));
+    select playersByName(id);
+    start standUp(at, targetMode="For each in selection");
+    select reset;
+}
+
+process standUp(at: loc) {
+    global "alive %uuid" = 1;
+    global "hp %uuid" = 100;
+    countLiving();
+    default.setToAdventureMode();
+    default.teleport(at);
+    fillGuns();
+    giveKit();
+    equip(2);
+    wearRig();
+}

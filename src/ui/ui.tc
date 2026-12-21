@@ -1,0 +1,262 @@
+// Menus drawn over the whole window, worked with a cursor that follows where
+// you look. While one is open you sit on an invisible seat. Every piece is a
+// text display at your eye that only you can see; its colour tells the pack's
+// text shader what it is (pack/assets/hs/shaders/include/ui.glsl), and the
+// shader puts it on a canvas 360 units tall, whichever way the camera turns.
+// The shader draws the cursor from the camera every frame. The plot works out
+// the same place from yaw and pitch, for hovering and clicks.
+//
+// Styles of painted quads: 0 backdrop, 1 button, 2 button hovered, 3 panel,
+// 4 card, 5 card hovered, 6 card chosen, 7 big button, 8 can't be pressed, 9 rule.
+
+declare global "ui %uuid": str;             // screen open, "" none
+declare global "ui %var(id)": str;
+declare global "uiSeat %uuid": str;
+declare global "uiEye %uuid": loc;
+declare global "uiCursor %uuid": str;
+declare global "uiEnts %uuid": list[str];
+declare global "uiHits %uuid": list;        // [x, y, w, h, action, display, style]
+declare global "uiOver %uuid": num;         // which of them the cursor is on
+declare global "uiDirty %uuid": num;
+declare global "uiDirty %var(id)": num;
+declare global "uiYaw %uuid": num;          // the way they faced before
+declare global "uiWait %uuid": num;         // no clicks before this tick
+declare global "uiArg %uuid": num;          // what a screen is about, such as a character
+declare global "uiPlace %uuid": loc;
+
+function hex2(n: num): str {
+    line d = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F"];
+    return (d[num.floor(n / 16) + 1] as str) + (d[n % 16 + 1] as str);
+}
+
+/** A title that paints the whole window: 20 white, 21 scope, 22 hurt. */
+function overlay(style: num): str {
+    return "<shadow:#00000000><#FA" + hex2(style) + "CB><font:hs:ui>ww";
+}
+
+function quadText(style: num): txt {
+    return mini("<#FA" + hex2(style) + "C9><font:hs:ui>q");
+}
+
+/** The screen the player has open, "" none. */
+function uiScreen(): str {
+    if (var.isType(global "ui %uuid", type="String")) {
+        return global "ui %uuid";
+    }
+    return "";
+}
+
+/** A display at the eye showing `t`, scaled and moved in canvas units, `z` nearer the viewer. */
+function uiSpawn(t: txt, sx: num, sy: num, x: num, y: num, z: num): str {
+    game.spawnTextDisplay(global "uiEye %uuid", t);
+    lastEntity.setTextDisplayBackground("#000000", 0);
+    lastEntity.setTextDisplayTextShadow(textShadow="Disable");
+    lastEntity.setTextDisplayLineWidth(1000);
+    lastEntity.setDisplayCullingSize(0, 0);
+    lastEntity.setTextDisplayTextAlignment(align="Left");
+    lastEntity.setDisplayTransformationMatrix([sx, 0, 0, x / 40, 0, sy, 0, 0 - y / 40, 0, 0, 1, z, 0, 0, 0, 1]);
+    line id: str = lastEntity.uuid;
+    select !playersByName(default.uuid);
+    selected.setEntityHidden([id], hidden="Enable");
+    select reset;
+    return id;
+}
+
+/** A painted quad centred at x, y. Returns its display. */
+function uiQuad(style: num, x: num, y: num, w: num, h: num, z: num): str {
+    line sx = w / 16;
+    line sy = h / 16;
+    line id = uiSpawn(quadText(style), sx, sy, x - 0.5 * sx, y + 6 * sy, z);
+    global "uiEnts %uuid".append(id);
+    return id;
+}
+
+/** Text with its middle at x, y; colour from the shader's palette: 0 white, 1 quiet, 2 ink, 3 coral, 4 gold, 5 teal, 6 off. */
+function uiText(s: str, x: num, y: num, size: num, colour: num) {
+    line id = uiSpawn(mini("<#FA" + hex2(colour) + "C8>" + s), size, size, x - 0.5 * size, y + 5.5 * size, 0.1);
+    global "uiEnts %uuid".append(id);
+}
+
+/** Text that starts at x, its middle at height y. A second line of blank space
+    300 wide gives every such text the same width, so where it starts is known. */
+function uiLeft(s: str, x: num, y: num, size: num, colour: num) {
+    line id = uiSpawn(mini("<#FA" + hex2(colour) + "C8>" + s + "\n<font:hs:ui>~</font>"), size, size, x + 149 * size, y + 15.5 * size, 0.1);
+    global "uiEnts %uuid".append(id);
+}
+
+/** Something to press: a quad that runs `action`. */
+function uiHit(style: num, x: num, y: num, w: num, h: num, action: str) {
+    line id = uiQuad(style, x, y, w, h, 0.06);
+    global "uiHits %uuid".append([x, y, w, h, action, id, style]);
+}
+
+function uiButton(s: str, x: num, y: num, w: num, h: num, action: str) {
+    line style = 1;
+    line colour = 0;
+    if (action == "") {
+        style = 8;
+        colour = 6;
+    }
+    uiHit(style, x, y, w, h, action);
+    uiText(s, x, y, 1, colour);
+}
+
+/** A character's portrait, `h` units tall. */
+function uiPortrait(hero: num, x: num, y: num, h: num) {
+    line s = h / 112;
+    line id = uiSpawn(mini("<#FA00C8><font:hs:ui>" + (["A", "B", "C", "D", "E"][hero] as str)), s, s, x - 0.5 * s, y + 6 * s, 0.08);
+    global "uiEnts %uuid".append(id);
+}
+
+/** Open a screen, or switch to it. */
+function uiOpen(screen: str) {
+    line me: str = default.uuid;
+    if (uiScreen() == "") {
+        line spot: loc = default.location;
+        global "uiYaw %uuid" = spot.yaw;
+        global "uiPlace %uuid" = spot;
+        if (global "place %uuid" == "menu" || screen == "select") {
+            spot = loc(400.5, 230, 140.5, 0, 0);
+        }
+        game.spawnInteractionEntity(loc(spot.x, spot.y, spot.z, 0, 0), 0.6, 0.4);
+        global "uiSeat %uuid" = lastEntity.uuid;
+        default.teleport(loc(spot.x, spot.y, spot.z, 0, 0));
+        default.rideEntity(global "uiSeat %uuid");
+        line blank: item = item("paper").setModel("hs:blank").setTooltipVisible(tooltip="Disable");
+        default.setHotbarItems(blank, blank, blank, blank, blank, blank, blank, blank, blank);
+        default.setHotbarSlot(5);
+        wait(3);
+        line eye: loc = default.eyeLocation;
+        global "uiEye %uuid" = loc(eye.x, eye.y, eye.z, 0, 0);
+        global "uiEnts %uuid" = [];
+        global "uiCursor %uuid" = uiSpawn(mini("<#FA00CA><font:hs:ui>c"), 1, 1, 5.5, 6, 0.17);
+        default.setRotation(0, 0);
+        global "ui %uuid" = screen;
+        global "uiArg %uuid" = 0;
+        uiDraw();
+        start uiLoop();
+        return;
+    }
+    global "ui %uuid" = screen;
+    uiDraw();
+}
+
+/** Build the open screen, then take the old one away. */
+function uiDraw() {
+    line old = global "uiEnts %uuid";
+    global "uiEnts %uuid" = [];
+    global "uiHits %uuid" = [];
+    global "uiOver %uuid" = 0;
+    global "uiDirty %uuid" = 0;
+    global "uiWait %uuid" = now() + 4;
+    drawScreen(global "ui %uuid");
+    removeEntities(old);
+}
+
+function uiClose() {
+    if (uiScreen() == "") {
+        return;
+    }
+    global "ui %uuid" = "";
+    removeEntities(global "uiEnts %uuid");
+    global "uiEnts %uuid" = [];
+    global "uiHits %uuid" = [];
+    default.rideEntity();
+    removeEntities([global "uiCursor %uuid", global "uiSeat %uuid"]);
+    if (global "place %uuid" != "menu") {
+        line p: loc = global "uiPlace %uuid";
+        default.teleport(loc(p.x, p.y, p.z, 0, global "uiYaw %uuid"));
+        giveKit();
+        default.setHotbarSlot(global "slot %uuid");
+        // riding took the rig's place on the player's shoulders
+        line rig = rigOf(default.uuid);
+        if (rig.len() == 7) {
+            select entitiesByUUID(rig);
+            selectedEntity.ride(default.uuid);
+            select reset;
+        }
+    }
+}
+
+/** Rebuild the menus of these players when they next look. */
+function refreshMenus(ids: list[str]) {
+    for (line p of ids) {
+        line id: str = p as str;
+        global "uiDirty %var(id)" = 1;
+    }
+}
+
+/** Where the cursor is on the canvas: 5 units a degree, as in the shader. */
+function uiPoint(): vec {
+    line l: loc = default.location;
+    line yaw = (l.yaw + 540) % 360 - 180;
+    return vec(yaw * 5, l.pitch * 5, 0);
+}
+
+process uiLoop() {
+    line me: str = default.uuid;
+    line seat: str = global "uiSeat %uuid";
+    while (uiScreen() != "" && global "uiSeat %uuid" == seat && game.plotPlayerUUIDs.find(me) > 0) {
+        if (global "uiDirty %uuid" == 1) {
+            uiDraw();
+        }
+        line c = uiPoint();
+        // keep the camera where the cursor stays on the window
+        if (num.abs(c.x) > 316 || num.abs(c.y) > 176) {
+            default.setRotation(num.clamp(c.y, -174, 174) / 5, num.clamp(c.x, -314, 314) / 5);
+        }
+        line over = uiFind(c);
+        if (over != global "uiOver %uuid") {
+            uiLight(global "uiOver %uuid", 0);
+            uiLight(over, 1);
+            global "uiOver %uuid" = over;
+            if (over > 0) {
+                default.playSound(snd("Hat", 1.9, 0.25));
+            }
+        }
+        wait(1);
+    }
+}
+
+/** Number of the thing under a point, 0 none. */
+function uiFind(c: vec): num {
+    line hits = global "uiHits %uuid";
+    repeat (line i to hits.len()) {
+        line h: list = hits[i] as list;
+        if (num.abs(c.x - (h[1] as num)) <= (h[3] as num) / 2 && num.abs(c.y - (h[2] as num)) <= (h[4] as num) / 2 && (h[5] as str) != "") {
+            return i;
+        }
+    }
+    return 0;
+}
+
+function uiLight(i: num, lit: num) {
+    if (i == 0 || i > global "uiHits %uuid".len()) {
+        return;
+    }
+    line h: list = global "uiHits %uuid"[i] as list;
+    line style = h[7] as num;
+    if (lit == 1) {
+        if (style == 1) {
+            style = 2;
+        } else if (style == 4) {
+            style = 5;
+        }
+    }
+    select entitiesByUUID(h[6] as str);
+    selectedEntity.setTextDisplayText(quadText(style));
+    select reset;
+}
+
+function uiClick() {
+    if (now() < global "uiWait %uuid") {
+        return;
+    }
+    line i = uiFind(uiPoint());
+    if (i == 0) {
+        return;
+    }
+    global "uiWait %uuid" = now() + 4;
+    default.playSound(snd("Wooden Button Click On", 1.4, 0.7));
+    uiAct((global "uiHits %uuid"[i] as list)[5] as str);
+}
