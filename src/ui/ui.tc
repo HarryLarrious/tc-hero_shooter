@@ -116,6 +116,7 @@ function uiOpen(screen: str) {
         global "ui %uuid" = screen;         // at once: nothing else may open one meanwhile
         global "uiHits %uuid" = [];
         global "uiOpening %uuid" = 1;
+        global "uiLoops %uuid" += 1;         // the last screen's loop ends: it would pull them back to its seat
         line spot: loc = default.location;
         global "uiYaw %uuid" = spot.yaw;
         global "uiPlace %uuid" = spot;

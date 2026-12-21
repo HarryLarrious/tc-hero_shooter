@@ -346,6 +346,7 @@ function closeMatch() {
 
 /** Runs as each player: into position for a new round. */
 process startRound(n: num) {
+    line rnd = global "round";
     lastPick();
     uiClose();
     line survived = global "alive %uuid";
@@ -367,6 +368,9 @@ process startRound(n: num) {
     default.teleport(spots[(n - 1) % spots.len() + 1] as loc);
     global "at %uuid" = default.location;
     wearRig();
+    if (global "round" != rnd || global "place %uuid" != "match") {
+        endthread;                      // the match was ended meanwhile
+    }
     if (global "gun1 %uuid" > 0) {
         equip(1);
     } else {
@@ -374,7 +378,7 @@ process startRound(n: num) {
     }
     default.sendTitle(mini(job), mini(tip), 32, 4, 6);
     wait(42);
-    if (global "phase" == "buy" && global "place %uuid" == "match") {
+    if (global "round" == rnd && global "phase" == "buy" && global "place %uuid" == "match") {
         uiOpen("shop");
     }
 }
@@ -415,10 +419,16 @@ process roundGoes() {
 }
 
 process toMenu() {
+    global "alive %uuid" = 0;
+    global "place %uuid" = "menu";
+    uiClose();                          // the shop may be open, or just opening
+    line tries = 0;
+    while (global "uiOpening %uuid" == 1 && tries < 100) {
+        tries += 1;
+        wait(1);
+    }
     dropRig(default.uuid);
     zoomTo(1);
-    global "place %uuid" = "menu";
-    global "alive %uuid" = 0;
     global "team %uuid" = 0;
     default.clearInventory();
     default.clearPotionEffects();

@@ -146,7 +146,7 @@ function wearRig() {
     line skin: str = heroSkin(global "hero %uuid", side);
     line tries = 0;
     line stays = 0;
-    while (tries < 20 && stays == 0 && game.plotPlayerUUIDs.find(me) > 0) {
+    while (tries < 20 && stays == 0 && global "alive %uuid" == 1 && game.plotPlayerUUIDs.find(me) > 0) {
         dropRig(me);
         line rig = spawnRig(default.location, skin);
         global "rig %uuid" = rig;
